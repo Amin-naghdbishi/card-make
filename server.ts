@@ -53,6 +53,13 @@ import {
 import { AppSettings, CardData, ManualOverrides, DiagnosticsReport, StepLog, ThemeId, CardType, CustomAIProviderConfig, CustomTTSProviderConfig, SmartImagesConfig, AIPromptsConfig, getFrontCustomBlocks, getBackCustomBlocks, getAllCustomBlocks, isCardComplete } from './src/types';
 import { THEMES, makeSpellingSentence, renderCustomBlocksHtml, renderMainBoxStyles } from './src/themes';
 import { renderMarkdown } from './src/utils/markdown';
+import { buildCustomThemeAnkiFields } from './src/utils/customNoteTypeThemes';
+import {
+  loadCustomNoteTypeThemes,
+  upsertCustomNoteTypeTheme,
+  deleteCustomNoteTypeTheme,
+  findCustomNoteTypeTheme,
+} from './server/customNoteTypes';
 
 function stripHtmlForServerTts(html?: string): string {
   if (!html) return '';
@@ -383,6 +390,10 @@ function normalizeSettings(raw: any): AppSettings {
   if (merged.theme === 'comic-dark') merged.theme = 'comic-pop-dark';
   if (merged.theme === 'comic-light') merged.theme = 'comic-pop-light';
   if (!THEMES[merged.theme]) merged.theme = 'comic-pop-dark';
+  merged.activeCustomThemeId =
+    typeof merged.activeCustomThemeId === 'string' && merged.activeCustomThemeId.trim()
+      ? merged.activeCustomThemeId.trim()
+      : undefined;
 
   // Normalize Application UI Theme (strictly Anki Light vs Anki Dark)
   if (merged.appTheme === 'anki-dark' || merged.appTheme === 'minimal-dark') {
@@ -561,6 +572,51 @@ async function startServer() {
     appSettings = normalizeSettings(mergedRaw);
     saveSettings(appSettings);
     res.json({ success: true, settings: appSettings });
+  });
+
+  // --- Custom Note Type Designer Themes ---
+  app.get('/api/custom-note-types', (req, res) => {
+    const themes = loadCustomNoteTypeThemes();
+    res.json({ success: true, themes });
+  });
+
+  app.post('/api/custom-note-types', (req, res) => {
+    const incoming = req.body?.theme || req.body;
+    if (!incoming || !incoming.id || !incoming.name) {
+      return res.status(400).json({ success: false, error: 'Theme id and name are required' });
+    }
+    try {
+      const saved = upsertCustomNoteTypeTheme(incoming);
+      res.json({ success: true, theme: saved.theme, themes: saved.themes });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to save custom note type theme' });
+    }
+  });
+
+  app.delete('/api/custom-note-types/:id', (req, res) => {
+    const { id } = req.params;
+    try {
+      const themes = deleteCustomNoteTypeTheme(id);
+      if (appSettings.activeCustomThemeId === id) {
+        appSettings.activeCustomThemeId = undefined;
+        saveSettings(appSettings);
+      }
+      res.json({ success: true, themes });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to delete custom note type theme' });
+    }
+  });
+
+  app.post('/api/custom-note-types/:id/sync-anki', async (req, res) => {
+    const { id } = req.params;
+    const { url } = req.body || {};
+    const ankiUrl = url || appSettings.anki.url || 'http://127.0.0.1:8765';
+    const customTheme = findCustomNoteTypeTheme(id);
+    if (!customTheme) {
+      return res.status(404).json({ success: false, error: 'Custom theme not found' });
+    }
+    const result = await ensureAnkiModel(ankiUrl, customTheme.baseTheme, 'normal', customTheme.ankiModelName);
+    res.json(result);
   });
 
   // --- AI Prompts Endpoints ---
@@ -1270,7 +1326,13 @@ async function startServer() {
     const selectedType: CardType = cardType || cardData?.cardType || appSettings.defaultCard?.cardType || 'normal';
     const targetModel = (modelName || cardData?.modelName || cardData?.noteType || '').trim();
 
-    if (!cardData || !cardData.word) {
+    const isCustomModel = Boolean(
+      cardData?.customThemeId ||
+      cardData?.customThemeBlockValues ||
+      findCustomNoteTypeTheme(targetModel)
+    );
+
+    if (!cardData || (!cardData.word && !isCustomModel)) {
       return res.status(400).json({ success: false, error: 'cardData with word is required' });
     }
 
@@ -2125,6 +2187,26 @@ async function startServer() {
         fields.CardImage = '';
       }
 
+      // Merge Custom Note Type Designer block fields & media if applicable
+      const desiredOrCurrentModel = (modelName || cardData.modelName || cardData.noteType || currentModelName || '').trim();
+      const customTheme = findCustomNoteTypeTheme(desiredOrCurrentModel || cardData.customThemeId);
+      if (customTheme) {
+        const customMedia: Array<{ fileName: string; base64: string }> = [];
+        const customFields = buildCustomThemeAnkiFields(customTheme, cardData, customMedia);
+        for (const m of customMedia) {
+          if (m.fileName && m.base64) {
+            await storeAnkiMediaFile(ankiUrl, m.fileName, m.base64);
+          }
+        }
+        Object.assign(fields, customFields);
+        if (!fields.Word) {
+          const firstNonEmpty = Object.values(customFields).find((v) => String(v || '').replace(/<[^>]+>/g, '').trim());
+          fields.Word = firstNonEmpty
+            ? String(firstNonEmpty).replace(/<[^>]+>/g, '').trim().slice(0, 80)
+            : customTheme.name;
+        }
+      }
+
       // If note belongs to a model with specific fields (e.g. Basic, Cloze, or customized models),
       // intelligently adapt fields and filter out fields not present on that model
       let fieldsToUpdate: Record<string, string> = fields;
@@ -2491,6 +2573,8 @@ async function startServer() {
       if (cleanManualOverrides.phonetic) cardData.phonetic = cleanManualOverrides.phonetic;
       if (cleanManualOverrides.partOfSpeech) cardData.partOfSpeech = cleanManualOverrides.partOfSpeech;
       if (cleanManualOverrides.mainBoxStyles) cardData.mainBoxStyles = cleanManualOverrides.mainBoxStyles;
+      if (cleanManualOverrides.customThemeId) cardData.customThemeId = cleanManualOverrides.customThemeId;
+      if (cleanManualOverrides.customThemeBlockValues) cardData.customThemeBlockValues = cleanManualOverrides.customThemeBlockValues;
 
       // Preserve custom blocks on front and back
       const frontBlocks = getFrontCustomBlocks(cleanManualOverrides);
@@ -2614,6 +2698,8 @@ async function startServer() {
         if (cleanManualOverrides.phonetic) cardData.phonetic = cleanManualOverrides.phonetic;
         if (cleanManualOverrides.partOfSpeech) cardData.partOfSpeech = cleanManualOverrides.partOfSpeech;
         if (cleanManualOverrides.mainBoxStyles) cardData.mainBoxStyles = cleanManualOverrides.mainBoxStyles;
+      if (cleanManualOverrides.customThemeId) cardData.customThemeId = cleanManualOverrides.customThemeId;
+      if (cleanManualOverrides.customThemeBlockValues) cardData.customThemeBlockValues = cleanManualOverrides.customThemeBlockValues;
         // Preserve custom blocks on front and back
         const frontBlocks = getFrontCustomBlocks(cleanManualOverrides);
         const backBlocks = getBackCustomBlocks(cleanManualOverrides);

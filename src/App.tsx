@@ -10,6 +10,7 @@ import { fetchConfig, saveConfig, checkOllama, checkGemini, checkTTS, checkOnlin
 import { AppThemeProvider, normalizeAppTheme, useAppTheme } from './context/ThemeContext';
 import { AudioSettingsProvider } from './context/AudioSettingsContext';
 import { NoteTypeProvider } from './context/NoteTypeContext';
+import { CustomNoteTypeProvider, useCustomNoteTypes } from './context/CustomNoteTypeContext';
 import { resolveThemeFromNoteType, getDefaultNoteType } from './themes';
 import { I18nProvider, useTranslation, AppLanguage, AppDirection } from './i18n';
 
@@ -185,6 +186,15 @@ function AppShell({
 }
 
 export default function App() {
+  return (
+    <CustomNoteTypeProvider>
+      <AppContent />
+    </CustomNoteTypeProvider>
+  );
+}
+
+function AppContent() {
+  const { findCustomTheme } = useCustomNoteTypes();
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
   const [loadingConfig, setLoadingConfig] = useState(true);
 
@@ -248,10 +258,13 @@ export default function App() {
   const handleSetDefaultNoteType = useCallback(
     (newNoteType: string) => {
       const currentSettings = settingsRef.current;
-      const resolvedTheme = resolveThemeFromNoteType(
-        newNoteType,
-        currentSettings.theme || 'comic-pop-dark'
-      );
+      const customTheme = findCustomTheme(newNoteType);
+      const resolvedTheme = customTheme
+        ? customTheme.baseTheme
+        : resolveThemeFromNoteType(
+            newNoteType,
+            currentSettings.theme || 'comic-pop-dark'
+          );
       let nextCardType = currentSettings.defaultCard?.cardType || 'normal';
       if (/(\b|_|\(|-)spell(ing)?(\b|_|\)|-)/i.test(newNoteType)) {
         nextCardType = 'spelling';
@@ -260,15 +273,17 @@ export default function App() {
       }
       const nextAnki = {
         ...currentSettings.anki,
-        defaultNoteType: newNoteType,
+        defaultNoteType: customTheme ? customTheme.ankiModelName : newNoteType,
       };
       const nextDefaultCard = {
         ...currentSettings.defaultCard,
         cardType: nextCardType,
       };
+      const nextCustomThemeId = customTheme ? customTheme.id : undefined;
       const nextSettings: AppSettings = {
         ...currentSettings,
         theme: resolvedTheme,
+        activeCustomThemeId: nextCustomThemeId,
         anki: nextAnki,
         defaultCard: nextDefaultCard,
       };
@@ -276,11 +291,12 @@ export default function App() {
       setSettings(nextSettings);
       persistPartialConfig({
         theme: resolvedTheme,
+        activeCustomThemeId: nextCustomThemeId || '',
         anki: nextAnki,
         defaultCard: nextDefaultCard,
       });
     },
-    [persistPartialConfig]
+    [persistPartialConfig, findCustomTheme]
   );
 
   const handleSettingsUpdatedFromView = useCallback((newCfg: AppSettings) => {

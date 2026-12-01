@@ -501,7 +501,7 @@ a.replay-button:hover svg {
 export const minimalLightTheme: ThemeDefinition = {
   id: 'minimal-light',
   name: 'Minimal (Light)',
-  description: 'Clean pure white minimalist flashcard with centered prompt and structured icon rows.',
+  description: 'Clean pure white blank base template ready for Note Type Designer blocks.',
   frontHtml: minimalFrontNormalHtml,
   backHtml: minimalBackHtml,
   css,

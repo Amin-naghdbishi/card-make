@@ -1,3 +1,6 @@
+import type { CustomBlockRuntimeValue } from './types/noteTypeDesigner';
+export * from './types/noteTypeDesigner';
+
 export type CardType = 'normal' | 'spelling';
 
 export interface CardAudioFile {
@@ -108,6 +111,10 @@ export interface CardData {
 
   // Main Box Customizations (title, text color, background color)
   mainBoxStyles?: MainBoxCustomizations;
+
+  // Custom Note Type Designer Theme ID and per-block runtime values
+  customThemeId?: string;
+  customThemeBlockValues?: Record<string, CustomBlockRuntimeValue>;
 }
 
 export interface CardAudioSelection {
@@ -214,6 +221,8 @@ export interface ManualOverrides {
   modelName?: string;
   deck?: string;
   audioSelection?: CardAudioSelection;
+  customThemeId?: string;
+  customThemeBlockValues?: Record<string, CustomBlockRuntimeValue>;
 }
 
 export function isCardComplete(card?: Partial<CardData> | ManualOverrides | null): boolean {
@@ -442,6 +451,7 @@ export interface AppSettings {
   defaultCard: DefaultCardConfig;
   anki: AnkiConfig;
   theme: ThemeId;
+  activeCustomThemeId?: string;
   appTheme?: AppTheme;
   accentColor?: AccentColor;
   language?: AppLanguage;

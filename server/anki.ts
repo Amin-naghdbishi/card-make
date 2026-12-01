@@ -1,6 +1,13 @@
 import { THEMES, getSpellingFrontHtml, renderCustomBlocksHtml, renderMainBoxStyles, SHARED_CARD_CSS } from '../src/themes';
 import { CardData, ThemeId, CardType, getFrontCustomBlocks, getBackCustomBlocks } from '../src/types';
 import { renderMarkdown } from '../src/utils/markdown';
+import {
+  buildCustomThemeAnkiFields,
+  compileCustomThemeToAnki,
+  getCustomThemeAnkiFields,
+  parseCustomThemeAnkiFields,
+} from '../src/utils/customNoteTypeThemes';
+import { findCustomNoteTypeTheme } from './customNoteTypes';
 import fs from 'fs';
 import path from 'path';
 
@@ -147,15 +154,48 @@ export async function ensureAnkiModel(
   message: string;
   error?: string;
 }> {
+  const customTheme = findCustomNoteTypeTheme(specificModelName || themeId);
   const theme = THEMES[themeId] || THEMES['comic-pop-dark'];
-  const frontHtml = cardType === 'spelling' ? getSpellingFrontHtml(themeId) : theme.frontHtml;
-  const backHtml = theme.backHtml;
+
+  let frontHtml: string;
+  let backHtml: string;
+  let modelCss: string;
+  let requiredFields: string[];
+  let targetModel: string;
+  let displayThemeName: string;
+
+  if (customTheme) {
+    const compiled = compileCustomThemeToAnki(customTheme);
+    frontHtml = compiled.frontHtml;
+    backHtml = compiled.backHtml;
+    modelCss = `${compiled.css}\n${SHARED_CARD_CSS}`;
+    requiredFields = getCustomThemeAnkiFields(customTheme, ANKI_MODEL_FIELDS);
+    targetModel = specificModelName || customTheme.ankiModelName;
+    displayThemeName = customTheme.name;
+
+    // Upload any static images attached to blocks in the custom theme
+    for (const media of compiled.staticMedia) {
+      if (media.fileName && media.base64) {
+        const cleanData = media.base64.replace(/^data:[^;]+;base64,/, '');
+        await callAnkiConnect(baseUrl, 'storeMediaFile', {
+          filename: media.fileName,
+          data: cleanData,
+        });
+      }
+    }
+  } else {
+    frontHtml = cardType === 'spelling' ? getSpellingFrontHtml(themeId) : theme.frontHtml;
+    backHtml = theme.backHtml;
+    modelCss = `${theme.css}\n${SHARED_CARD_CSS}`;
+    requiredFields = ANKI_MODEL_FIELDS;
+    targetModel = specificModelName || getThemedModelName(themeId, cardType);
+    displayThemeName = theme.name;
+  }
 
   // Embed full custom CSS directly into template HTML to guarantee exact visual theme rendering in Anki & AnkiDroid
-  const fullFrontHtml = `<style>\n${theme.css}\n${SHARED_CARD_CSS}\n</style>\n${frontHtml}`;
-  const fullBackHtml = `<style>\n${theme.css}\n${SHARED_CARD_CSS}\n</style>\n${backHtml}`;
+  const fullFrontHtml = `<style>\n${modelCss}\n</style>\n${frontHtml}`;
+  const fullBackHtml = `<style>\n${modelCss}\n</style>\n${backHtml}`;
 
-  const targetModel = specificModelName || getThemedModelName(themeId, cardType);
   const cardTemplateName = cardType === 'spelling' ? 'Spelling Card' : 'Vocabulary Card';
 
   // Check existing models from Anki
@@ -176,8 +216,8 @@ export async function ensureAnkiModel(
     // Create new model with full styling and EXACTLY ONE required template
     const createRes = await callAnkiConnect(baseUrl, 'createModel', {
       modelName: targetModel,
-      inOrderFields: ANKI_MODEL_FIELDS,
-      css: `${theme.css}\n${SHARED_CARD_CSS}`,
+      inOrderFields: requiredFields,
+      css: modelCss,
       cardTemplates: [
         {
           Name: cardTemplateName,
@@ -199,7 +239,7 @@ export async function ensureAnkiModel(
     return {
       success: true,
       modelCreatedOrUpdated: true,
-      message: `Created '${targetModel}' model in Anki with ${theme.name} templates and CSS.`,
+      message: `Created '${targetModel}' model in Anki with ${displayThemeName} templates and CSS.`,
     };
   } else {
     // 1. Ensure all required fields exist in Anki note type
@@ -208,7 +248,7 @@ export async function ensureAnkiModel(
     });
     if (fieldsRes.success && Array.isArray(fieldsRes.result)) {
       const currentFields: string[] = fieldsRes.result;
-      for (const requiredField of ANKI_MODEL_FIELDS) {
+      for (const requiredField of requiredFields) {
         if (!currentFields.includes(requiredField)) {
           const addFieldRes = await callAnkiConnect(baseUrl, 'modelFieldAdd', {
             modelName: targetModel,
@@ -225,7 +265,7 @@ export async function ensureAnkiModel(
     const cssRes = await callAnkiConnect(baseUrl, 'updateModelStyling', {
       model: {
         name: targetModel,
-        css: `${theme.css}\n${SHARED_CARD_CSS}`,
+        css: modelCss,
       },
     });
     if (!cssRes.success) {
@@ -263,7 +303,7 @@ export async function ensureAnkiModel(
     return {
       success: true,
       modelCreatedOrUpdated: true,
-      message: `Updated '${targetModel}' model in Anki with latest ${theme.name} CSS and templates.`,
+      message: `Updated '${targetModel}' model in Anki with latest ${displayThemeName} CSS and templates.`,
     };
   }
 }
@@ -674,6 +714,30 @@ export async function createAnkiNote(
     CustomSections: renderCustomBlocksHtml(getBackCustomBlocks(cardData), themeId),
     MainBoxStyles: renderMainBoxStyles(cardData.mainBoxStyles, themeId),
   };
+
+  // Merge Custom Note Type Designer block fields & media if applicable
+  const customTheme = findCustomNoteTypeTheme(targetModelName || cardData.customThemeId);
+  if (customTheme) {
+    const customMedia: Array<{ fileName: string; base64: string }> = [];
+    const customFields = buildCustomThemeAnkiFields(customTheme, cardData, customMedia);
+    for (const m of customMedia) {
+      if (m.fileName && m.base64) {
+        const cleanData = m.base64.replace(/^data:[^;]+;base64,/, '');
+        await callAnkiConnect(baseUrl, 'storeMediaFile', {
+          filename: m.fileName,
+          data: cleanData,
+        });
+      }
+    }
+    Object.assign(fields, customFields);
+    // Anki rejects notes whose very first field (Word) is completely empty
+    if (!fields.Word) {
+      const firstNonEmpty = Object.values(customFields).find((v) => String(v || '').replace(/<[^>]+>/g, '').trim());
+      fields.Word = firstNonEmpty
+        ? String(firstNonEmpty).replace(/<[^>]+>/g, '').trim().slice(0, 80)
+        : customTheme.name;
+    }
+  }
 
   // Adapt fields for targetModelName (especially non-AI models like Basic, Cloze, etc.)
   let noteFieldsToSubmit: Record<string, string> = fields;
@@ -1138,6 +1202,12 @@ export function detectThemeFromAnkiData(params: {
   const has = (re: RegExp) => re.test(allContentLower);
 
   // 1. Explicit CSS Theme Headers (most authoritative when present)
+  if (/BASE_THEME:\s*minimal-dark/i.test(css)) {
+    return 'minimal-dark';
+  }
+  if (/BASE_THEME:\s*minimal-light/i.test(css)) {
+    return 'minimal-light';
+  }
   if (/THEME 3:\s*DUO QUEST LIGHT/i.test(css) || /DUO QUEST LIGHT/i.test(css)) {
     return 'comic-quest-light';
   }
@@ -1562,6 +1632,11 @@ export async function searchAnkiNotes(
       fields: cleanFieldsMap,
     });
 
+    const matchedCustomTheme = findCustomNoteTypeTheme(actualNoteType);
+    const customThemeBlockValues = matchedCustomTheme
+      ? parseCustomThemeAnkiFields(matchedCustomTheme, cleanFieldsMap)
+      : undefined;
+
     const cardData: CardData = {
       word,
       phonetic,
@@ -1595,6 +1670,7 @@ export async function searchAnkiNotes(
       backCustomBlocks,
       mainBoxStyles,
       tags: n.tags || [],
+      ...(matchedCustomTheme ? { customThemeId: matchedCustomTheme.id, customThemeBlockValues } : {}),
     };
 
     return {

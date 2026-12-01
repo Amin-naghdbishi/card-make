@@ -25,6 +25,8 @@ import {
 } from '../themes';
 import { useAppTheme } from '../context/ThemeContext';
 import { useAudioSettings } from '../context/AudioSettingsContext';
+import { useCustomNoteTypes } from '../context/CustomNoteTypeContext';
+import { CustomMinimalBlocksEditor } from './CustomMinimalBlocksEditor';
 import { useTranslation } from '../i18n';
 import { getAnkiTags, getAnkiModelNames, openInAnki, getAnkiDecks, generateCardAudio, moveNoteDeck } from '../services/api';
 import {
@@ -509,11 +511,17 @@ export const UnifiedCardEditor: React.FC<UnifiedCardEditorProps> = ({
   }, [propAvailableNoteTypes, ankiUrl]);
 
   // Current note type & resolved theme definition
+  const { customThemes, findCustomTheme } = useCustomNoteTypes();
   const currentNoteType = propNoteType || cardData?.modelName || cardData?.noteType || 'AI Vocabulary - Comic Pop (Dark) (Normal)';
 
+  const activeCustomTheme = useMemo(() => {
+    return findCustomTheme(currentNoteType) || findCustomTheme(cardData?.customThemeId);
+  }, [findCustomTheme, currentNoteType, cardData?.customThemeId]);
+
   const activeThemeId = useMemo(() => {
+    if (activeCustomTheme) return activeCustomTheme.baseTheme;
     return resolveThemeFromNoteType(currentNoteType, (initialThemeId as ThemeId) || 'comic-pop-dark');
-  }, [currentNoteType, initialThemeId]);
+  }, [activeCustomTheme, currentNoteType, initialThemeId]);
 
   const theme = THEMES[activeThemeId] || THEMES['comic-pop-dark'];
   const themeClasses = useMemo(() => getThemeCardClasses(activeThemeId), [activeThemeId]);
@@ -523,10 +531,11 @@ export const UnifiedCardEditor: React.FC<UnifiedCardEditorProps> = ({
   const combinedModelNames = useMemo(() => {
     const set = new Set<string>();
     if (currentNoteType) set.add(currentNoteType);
+    customThemes.forEach((ct) => set.add(ct.ankiModelName));
     ankiModelNames.forEach((m) => set.add(m));
     APP_THEME_NOTE_TYPES.forEach((t) => set.add(t.value));
     return Array.from(set);
-  }, [currentNoteType, ankiModelNames]);
+  }, [currentNoteType, customThemes, ankiModelNames]);
 
   const [isNoteTypeMenuOpen, setIsNoteTypeMenuOpen] = useState(false);
   const noteTypeMenuRef = useRef<HTMLDivElement>(null);
@@ -573,11 +582,13 @@ export const UnifiedCardEditor: React.FC<UnifiedCardEditorProps> = ({
     setActiveMode(detectedMode);
 
     if (cardData && onCardChange) {
+      const matchedCustom = findCustomTheme(newModelName);
       onCardChange({
         ...cardData,
         modelName: newModelName,
         noteType: newModelName,
         cardType: detectedMode,
+        customThemeId: matchedCustom ? matchedCustom.id : undefined,
       });
     }
   };
@@ -1068,7 +1079,19 @@ export const UnifiedCardEditor: React.FC<UnifiedCardEditorProps> = ({
     if (targetEl && fieldName) {
       const newHtml = targetEl.innerHTML;
 
-      if (fieldName === 'customBlock' && blockId && cardData && onCardChange) {
+      if (fieldName === 'customThemeNormal' && blockId && cardData && onCardChange) {
+        const prevMap = cardData.customThemeBlockValues || {};
+        onCardChange({
+          ...cardData,
+          customThemeBlockValues: {
+            ...prevMap,
+            [blockId]: {
+              ...(prevMap[blockId] || {}),
+              htmlContent: newHtml,
+            },
+          },
+        });
+      } else if (fieldName === 'customBlock' && blockId && cardData && onCardChange) {
         const allBlocks = getAllCustomBlocks(cardData).map((b) =>
           b.id === blockId ? { ...b, content: newHtml } : b
         );
@@ -3020,263 +3043,30 @@ export const UnifiedCardEditor: React.FC<UnifiedCardEditorProps> = ({
           )}
 
           {/* ====================================================== */}
-          {/* THEME E: MINIMAL (Light & Dark)                        */}
+          {/* THEME E: MINIMAL (Light & Dark + Custom Designer Themes) */}
           {/* ====================================================== */}
           {isMinimal && (
             <div className="minimal-card-wrapper theme-minimal">
-              {activeSide === 'front' ? (
-                <div className={`minimal-card minimal-front-card ${activeMode === 'spelling' ? 'spelling-minimal' : ''}`}>
-                  <div className={`minimal-front-hero ${activeMode === 'spelling' ? 'minimal-spelling-hero' : ''}`}>
-                    {activeMode === 'normal' ? (
-                      <>
-                        <ContentEditableField
-                          value={cardData?.word || ''}
-                          onChange={(val) => updateField('word', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'word' })}
-                          placeholder={emptyWordPlaceholder}
-                          tagName="h1"
-                          className="minimal-front-prompt text-center"
-                        />
-                        <ContentEditableField
-                          value={cardData?.example || ''}
-                          onChange={(val) => updateField('example', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'example' })}
-                          placeholder="Context sentence..."
-                          tagName="p"
-                          className="minimal-front-subtitle text-center"
-                        />
-                      </>
-                    ) : (
-                      <ContentEditableField
-                        value={spellingSentence}
-                        onChange={(val) => updateField('spellingSentence', val)}
-                        onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'spellingSentence' })}
-                        placeholder="Water is a ____."
-                        tagName="div"
-                        className="minimal-front-prompt minimal-spelling-sentence text-center"
-                      />
-                    )}
-
-                    {/* Clickable In-Card Audio Toggles & Players */}
-                    <div className="minimal-front-audio-row minimal-audio-row flex-col gap-2">
-                      <div className="flex flex-wrap justify-center items-center gap-2">
-                        {renderInCardWordAudioGroup('all')}
-                      </div>
-                      <div className="flex flex-wrap justify-center items-center gap-2">
-                        {renderInCardExampleAudioGroup()}
-                      </div>
-                    </div>
-                  </div>
-
-                  {activeMode === 'spelling' && (
-                    <>
-                      <div className="minimal-spelling-area spelling-interactive-area">
-                        <input
-                          type="text"
-                          value={userSpellingInput}
-                          onChange={(e) => {
-                            setUserSpellingInput(e.target.value);
-                            setSpellingStatus('idle');
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleCheckSpelling();
-                            }
-                          }}
-                          placeholder="Type answer here..."
-                          className="spelling-input minimal-input minimal-pill-input"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleCheckSpelling}
-                          className="spelling-check-btn minimal-btn minimal-pill-btn cursor-pointer"
-                        >
-                          <Check className="w-4 h-4 stroke-[2.75]" />
-                          <span>Check Answer</span>
-                        </button>
-                      </div>
-
-                      {spellingStatus === 'correct' && (
-                        <div className="spelling-result is-correct">
-                          ✓ Correct: {cardData?.word?.replace(/<[^>]+>/g, '')}
-                        </div>
-                      )}
-                      {spellingStatus === 'incorrect' && (
-                        <div className="spelling-result is-incorrect">
-                          ✕ Target: {cardData?.word?.replace(/<[^>]+>/g, '')}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+              {activeCustomTheme ? (
+                <CustomMinimalBlocksEditor
+                  theme={activeCustomTheme}
+                  cardData={cardData}
+                  activeSide={activeSide}
+                  emptyWordPlaceholder={emptyWordPlaceholder}
+                  onCardChange={onCardChange}
+                  onFocusField={(info) => {
+                    activeFieldRef.current = info;
+                  }}
+                  onOpenImageSearch={onOpenImageSearch}
+                  onRemoveImage={onRemoveImage}
+                />
               ) : (
-                <div className="minimal-card minimal-back-card">
-                  {/* 2-Column Hero: Word + IPA on left, Framed Square Image on right */}
-                  <div className="minimal-back-hero">
-                    <div className="minimal-word-col">
-                      <ContentEditableField
-                        value={cardData?.word || ''}
-                        onChange={(val) => updateField('word', val)}
-                        onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'word' })}
-                        placeholder={emptyWordPlaceholder}
-                        tagName="h1"
-                        className="minimal-word"
-                      />
-                      <ContentEditableField
-                        value={cardData?.phonetic || ''}
-                        onChange={(val) => updateField('phonetic', val)}
-                        onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'phonetic' })}
-                        placeholder="/IPA/"
-                        tagName="div"
-                        className="minimal-phonetic"
-                      />
-                      <ContentEditableField
-                        value={cardData?.partOfSpeech || ''}
-                        onChange={(val) => updateField('partOfSpeech', val)}
-                        onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'partOfSpeech' })}
-                        placeholder="pos"
-                        tagName="span"
-                        className="minimal-pos"
-                      />
+                <div className={`minimal-card ${activeSide === 'front' ? 'minimal-front-card' : 'minimal-back-card'} minimal-blank-canvas`}>
+                  {currentSideBlocks.length === 0 && (
+                    <div className="py-12 text-center text-xs opacity-45 select-none">
+                      Blank {isThemeLight ? 'Minimal Light' : 'Minimal Dark'} template — design blocks in Settings → Note Type Designer.
                     </div>
-
-                    {cardData?.imageBase64 ? (
-                      <div className="minimal-image-frame relative group">
-                        <img src={cardData.imageBase64} alt={cardData.word} className="card-illustration" />
-                        {onRemoveImage && (
-                          <button
-                            type="button"
-                            onClick={onRemoveImage}
-                            className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow cursor-pointer"
-                            title="Remove Image"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      onOpenImageSearch && (
-                        <button
-                          type="button"
-                          onClick={onOpenImageSearch}
-                          className={`shrink-0 w-[112px] h-[112px] rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                            isThemeLight
-                              ? 'border-slate-300 text-slate-400 hover:border-blue-500 hover:text-blue-500 bg-slate-50/60'
-                              : 'border-zinc-600 text-zinc-500 hover:border-blue-400 hover:text-blue-400 bg-zinc-800/30'
-                          }`}
-                        >
-                          <Search className="w-4 h-4" />
-                          <span>+ Image</span>
-                        </button>
-                      )
-                    )}
-                  </div>
-
-                  {/* 4 Hairline-Separated Minimalist Rows */}
-                  <div className="minimal-rows-list">
-                    {/* Row 1: Persian Meaning + Word Audio Controls */}
-                    <div className="minimal-row minimal-row-first minimal-meaning-block">
-                      <div className="minimal-row-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                          <path d="M12 4.5C9.8 4.5 8 6.2 8 8.3c-1.7.3-3 1.8-3 3.6 0 1.3.7 2.5 1.8 3.2-.2.5-.3 1-.3 1.6 0 2 1.6 3.6 3.6 3.6.8 0 1.4-.3 1.9-.7V4.5z" fill="#4ADE80"/>
-                          <path d="M12 4.5c2.2 0 4 1.7 4 3.8 1.7.3 3 1.8 3 3.6 0 1.3-.7 2.5-1.8 3.2.2.5.3 1 .3 1.6 0 2-1.6 3.6-3.6 3.6-.8 0-1.4-.3-1.9-.7V4.5z" fill="#22C55E"/>
-                          <path d="M12 4.5v15.1M9.2 9.5c.8 0 1.3.5 1.5 1.1M14.8 9.5c-.8 0-1.3.5-1.5 1.1M8.5 14c1 .2 1.7-.3 2.1-.9M15.5 14c-1 .2-1.7-.3-2.1-.9" stroke="#14532D" strokeWidth="1.35" strokeLinecap="round"/>
-                        </svg>
-                      </div>
-                      <div className="minimal-row-content">
-                        <ContentEditableField
-                          value={cardData?.meaningFa || ''}
-                          onChange={(val) => updateField('meaningFa', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'meaningFa' })}
-                          placeholder="معنی فارسی..."
-                          dir="rtl"
-                          tagName="p"
-                          className="minimal-meaning-text"
-                        />
-                      </div>
-                      <div className="minimal-row-audio flex-wrap justify-end max-w-[210px]">
-                        {renderInCardWordAudioGroup('all')}
-                      </div>
-                    </div>
-
-                    {/* Row 2: English Definition + Definition Audio Controls */}
-                    <div className="minimal-row minimal-definition-block">
-                      <div className="minimal-row-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                          <path d="M3.5 5.5C3.5 4.7 4.2 4 5 4h5.5c.9 0 1.5.6 1.5 1.5v13c-.6-.5-1.4-.8-2.3-.8H5c-.8 0-1.5-.7-1.5-1.5v-10.7z" fill="#FBBF24"/>
-                          <path d="M20.5 5.5c0-.8-.7-1.5-1.5-1.5h-5.5c-.9 0-1.5.6-1.5 1.5v13c.6-.5 1.4-.8 2.3-.8H19c.8 0 1.5-.7 1.5-1.5v-10.7z" fill="#F59E0B"/>
-                          <path d="M12 5.5v13M6 8h3.5M6 11h3.5M14.5 8H18M14.5 11H18" stroke="#78350F" strokeWidth="1.35" strokeLinecap="round"/>
-                        </svg>
-                      </div>
-                      <div className="minimal-row-content">
-                        <ContentEditableField
-                          value={cardData?.definitionEn || ''}
-                          onChange={(val) => updateField('definitionEn', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'definitionEn' })}
-                          placeholder="Simple memorable English definition..."
-                          tagName="p"
-                          className="minimal-definition-text"
-                        />
-                      </div>
-                      <div className="minimal-row-audio flex-wrap justify-end max-w-[210px]">
-                        {renderInCardDefinitionAudioGroup()}
-                      </div>
-                    </div>
-
-                    {/* Row 3: Example & Translation + Example Audio Controls */}
-                    <div className="minimal-row minimal-example-block">
-                      <div className="minimal-row-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                          <path d="M4 11.5C4 7.36 7.58 4 12 4s8 3.36 8 7.5-3.58 7.5-8 7.5c-1.26 0-2.45-.27-3.51-.75L4.5 19.8l1.12-3.22C4.6 15.23 4 13.44 4 11.5z" fill="#A855F7"/>
-                        </svg>
-                      </div>
-                      <div className="minimal-row-content">
-                        <ContentEditableField
-                          value={cardData?.example || ''}
-                          onChange={(val) => updateField('example', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'example' })}
-                          placeholder="Example sentence..."
-                          tagName="p"
-                          className="minimal-example"
-                        />
-                        <ContentEditableField
-                          value={cardData?.translationFa || ''}
-                          onChange={(val) => updateField('translationFa', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'translationFa' })}
-                          placeholder="ترجمه جمله..."
-                          dir="rtl"
-                          tagName="p"
-                          className="minimal-translation"
-                        />
-                      </div>
-                      <div className="minimal-row-audio flex-wrap justify-end max-w-[210px]">
-                        {renderInCardExampleAudioGroup()}
-                      </div>
-                    </div>
-
-                    {/* Row 4: Memory Hook / Mnemonic */}
-                    <div className="minimal-row minimal-mnemonic-block">
-                      <div className="minimal-row-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                          <path d="M12 3a6 6 0 0 0-3.8 10.65c.62.51 1.05 1.24 1.18 2.04l.12.81h5l.12-.81c.13-.8.56-1.53 1.18-2.04A6 6 0 0 0 12 3z" fill="#FB923C"/>
-                          <path d="M9.7 17.5h4.6M10.3 20h3.4" stroke="#94A3B8" strokeWidth="1.8" strokeLinecap="round"/>
-                          <path d="M10.5 9.5c.35-1.2 1.5-1.9 2.7-1.6" stroke="#FFEDD5" strokeWidth="1.4" strokeLinecap="round"/>
-                        </svg>
-                      </div>
-                      <div className="minimal-row-content">
-                        <ContentEditableField
-                          value={cardData?.mnemonic || ''}
-                          onChange={(val) => updateField('mnemonic', val)}
-                          onFocus={(el) => (activeFieldRef.current = { element: el, fieldName: 'mnemonic' })}
-                          placeholder="Memory aid..."
-                          dir="auto"
-                          tagName="p"
-                          className="minimal-mnemonic"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
 

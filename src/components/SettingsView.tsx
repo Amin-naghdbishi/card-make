@@ -63,8 +63,11 @@ import {
   Eye,
   EyeOff,
   HelpCircle,
+  LayoutTemplate,
 } from 'lucide-react';
 import { HelpTutorialView } from './HelpTutorialView';
+import { NoteTypeDesignerView } from './NoteTypeDesignerView';
+import { useCustomNoteTypes } from '../context/CustomNoteTypeContext';
 
 function AudioOptionItem({
   label,
@@ -145,6 +148,7 @@ interface SettingsViewProps {
 type SettingsTab =
   | 'general'
   | 'personalization'
+  | 'designer'
   | 'ai'
   | 'tts'
   | 'anki'
@@ -153,6 +157,7 @@ type SettingsTab =
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSettings }) => {
   const themeContext = useAppTheme();
+  const { customThemes, findCustomTheme } = useCustomNoteTypes();
   const { t, language, setLanguage, direction, setDirection } = useTranslation();
   const [form, setForm] = useState<AppSettings>(settings);
   const [activeTab, setActiveTab] = useState<SettingsTab>('general');
@@ -355,17 +360,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
   };
 
   const settingsNoteTypeOptions = useMemo(() => {
+    const customOpts = customThemes.map((ct) => ({
+      value: ct.ankiModelName,
+      label: `${ct.name} (${ct.baseTheme === 'minimal-light' ? 'Minimal Light' : 'Minimal Dark'})`,
+    }));
+    const baseAndCustom = [...customOpts, ...APP_THEME_NOTE_TYPES];
     const activeVal = form.anki.defaultNoteType;
-    if (!activeVal || APP_THEME_NOTE_TYPES.some((nt) => nt.value === activeVal)) {
-      return APP_THEME_NOTE_TYPES;
+    if (!activeVal || baseAndCustom.some((nt) => nt.value === activeVal)) {
+      return baseAndCustom;
     }
     return [
       { value: activeVal, label: activeVal.replace(/^AI Vocabulary -\s*/i, '') },
-      ...APP_THEME_NOTE_TYPES,
+      ...baseAndCustom,
     ];
-  }, [form.anki.defaultNoteType]);
+  }, [form.anki.defaultNoteType, customThemes]);
 
-  const handleCardThemeSelect = (themeId: ThemeId) => {
+  const activePersonalizationCustomTheme = useMemo(() => {
+    if (form.activeCustomThemeId) {
+      return findCustomTheme(form.activeCustomThemeId);
+    }
+    return undefined;
+  }, [form.activeCustomThemeId, findCustomTheme]);
+
+  const handleCardThemeOrCustomSelect = (rawVal: string) => {
+    if (rawVal.startsWith('custom:')) {
+      const customId = rawVal.slice('custom:'.length);
+      const customTheme = findCustomTheme(customId);
+      if (customTheme) {
+        const updated: AppSettings = {
+          ...form,
+          theme: customTheme.baseTheme,
+          activeCustomThemeId: customTheme.id,
+          anki: {
+            ...form.anki,
+            defaultNoteType: customTheme.ankiModelName,
+          },
+        };
+        updateAndSave(updated);
+        return;
+      }
+    }
+
+    const themeId = rawVal as ThemeId;
     const matchedBase = APP_THEME_NOTE_TYPES.find((t) =>
       t.value.toLowerCase().includes(THEMES[themeId]?.name.toLowerCase() || '')
     )?.value;
@@ -381,6 +417,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
     const updated: AppSettings = {
       ...form,
       theme: themeId,
+      activeCustomThemeId: undefined,
       anki: {
         ...form.anki,
         defaultNoteType: defaultNoteType || form.anki.defaultNoteType,
@@ -390,7 +427,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
   };
 
   const handleDefaultCardTypeSelect = (noteTypeValue: string) => {
-    const matchedTheme = resolveThemeFromNoteType(noteTypeValue, form.theme);
+    const customTheme = findCustomTheme(noteTypeValue);
+    const matchedTheme = customTheme
+      ? customTheme.baseTheme
+      : resolveThemeFromNoteType(noteTypeValue, form.theme);
     let nextCardType = form.defaultCard?.cardType || 'normal';
     if (/(\b|_|\(|-)spell(ing)?(\b|_|\)|-)/i.test(noteTypeValue)) {
       nextCardType = 'spelling';
@@ -400,13 +440,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
     const updated: AppSettings = {
       ...form,
       theme: matchedTheme,
+      activeCustomThemeId: customTheme ? customTheme.id : undefined,
       defaultCard: {
         ...form.defaultCard,
         cardType: nextCardType,
       },
       anki: {
         ...form.anki,
-        defaultNoteType: noteTypeValue,
+        defaultNoteType: customTheme ? customTheme.ankiModelName : noteTypeValue,
       },
     };
     updateAndSave(updated);
@@ -644,6 +685,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
   const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'general', label: 'General', icon: Sliders },
     { id: 'personalization', label: 'Personalization', icon: Palette },
+    { id: 'designer', label: 'Note Type Designer', icon: LayoutTemplate },
     { id: 'ai', label: 'AI Providers', icon: Cpu },
     { id: 'tts', label: 'TTS', icon: Volume2 },
     { id: 'anki', label: 'Anki', icon: Bookmark },
@@ -837,8 +879,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
 
       {/* RIGHT CONTENT PANEL: Single-Column Minimal Controls */}
       <main
-        className={`flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto ${
-          activeTab === 'personalization' ? 'w-full max-w-7xl' : 'max-w-4xl'
+        className={`flex-1 min-w-0 overflow-y-auto ${
+          activeTab === 'designer'
+            ? 'w-full max-w-none p-4 sm:p-5'
+            : activeTab === 'personalization'
+            ? 'w-full max-w-7xl p-5 sm:p-8'
+            : 'max-w-4xl p-5 sm:p-8'
         }`}
       >
         {/* Section Title */}
@@ -1080,16 +1126,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
                 </div>
               </div>
 
-              {/* Card Theme */}
+              {/* Card Theme / Note Type */}
               <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">
-                  Card Theme
+                  Note Type / Card Theme
                 </label>
                 <select
-                  value={form.theme}
-                  onChange={(e) => handleCardThemeSelect(e.target.value as ThemeId)}
+                  value={
+                    activePersonalizationCustomTheme
+                      ? `custom:${activePersonalizationCustomTheme.id}`
+                      : form.theme
+                  }
+                  onChange={(e) => handleCardThemeOrCustomSelect(e.target.value)}
                   className="w-full text-xs font-medium p-2.5 border rounded-none focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border-zinc-300 dark:border-zinc-700"
                 >
+                  {customThemes.length > 0 && (
+                    <optgroup label="Custom Minimal Themes">
+                      {customThemes.map((ct) => (
+                        <option key={ct.id} value={`custom:${ct.id}`}>
+                          {ct.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                   <optgroup label="Light Card Themes">
                     {THEME_GROUPS.light.map((th) => (
                       <option key={th.id} value={th.id}>
@@ -1106,7 +1165,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
                   </optgroup>
                 </select>
                 <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  {THEMES[form.theme]?.description || ''}
+                  {activePersonalizationCustomTheme
+                    ? `Custom theme based on ${
+                        activePersonalizationCustomTheme.baseTheme === 'minimal-light'
+                          ? 'Minimal Light'
+                          : 'Minimal Dark'
+                      }.`
+                    : THEMES[form.theme]?.description || ''}
                 </p>
               </div>
 
@@ -1136,6 +1201,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
                 <CardPreview
                   cardData={sampleCardData}
                   themeId={form.theme}
+                  customTheme={activePersonalizationCustomTheme}
                   appTheme={isDark ? 'anki-dark' : 'anki-light'}
                   editable={false}
                   mode="preview"
@@ -1146,6 +1212,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
               </div>
             </div>
           </div>
+        )}
+
+        {/* 2B. NOTE TYPE DESIGNER */}
+        {activeTab === 'designer' && (
+          <NoteTypeDesignerView
+            settings={form}
+            onActivateCustomTheme={(ct) => handleCardThemeOrCustomSelect(`custom:${ct.id}`)}
+          />
         )}
 
         {/* 3. AI PROVIDERS */}
