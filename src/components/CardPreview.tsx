@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { CardData, ThemeDefinition, ThemeId, CardType, AppTheme, CustomCardBlock, BoxCustomStyle, MainBoxCustomizations, CustomNoteTypeTheme, getFrontCustomBlocks, getBackCustomBlocks, getAllCustomBlocks } from '../types';
-import { renderCustomThemePreviewHtml } from '../utils/customNoteTypeThemes';
+import { CardData, ThemeDefinition, ThemeId, CardType, AppTheme, CustomCardBlock, BoxCustomStyle, MainBoxCustomizations, getFrontCustomBlocks, getBackCustomBlocks, getAllCustomBlocks } from '../types';
 import {
   THEMES,
   renderThemeHtml,
@@ -140,7 +139,6 @@ export interface CardPreviewProps {
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   hideTopToolbar?: boolean;
-  customTheme?: CustomNoteTypeTheme;
 }
 
 export const BOX_BG_PRESETS = [
@@ -410,7 +408,6 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   isSidebarOpen: propIsSidebarOpen,
   onToggleSidebar,
   hideTopToolbar = false,
-  customTheme,
 }) => {
   const themeContext = useAppTheme();
   const { t, isRTL } = useTranslation();
@@ -832,27 +829,16 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   // Render front/back HTML for Preview Mode
   const frontRendered = useMemo(() => {
     const activeData = { ...internalCard, cardType: previewCardType };
-    if (customTheme) {
-      return renderCustomThemePreviewHtml(customTheme, activeData, 'front').html;
-    }
     if (previewCardType === 'spelling') {
       return renderThemeHtml(getSpellingFrontHtml(theme.id), activeData, { isPreview: true, cardType: previewCardType, themeId: theme.id });
     }
     return renderThemeHtml(theme.frontHtml, activeData, { isPreview: true, cardType: previewCardType, themeId: theme.id });
-  }, [internalCard, theme, previewCardType, customTheme]);
+  }, [internalCard, theme, previewCardType]);
 
   const backRendered = useMemo(() => {
     const activeData = { ...internalCard, cardType: previewCardType };
-    if (customTheme) {
-      return renderCustomThemePreviewHtml(customTheme, activeData, 'back').html;
-    }
     return renderThemeHtml(theme.backHtml, activeData, { isPreview: true, cardType: previewCardType, themeId: theme.id });
-  }, [internalCard, theme, previewCardType, customTheme]);
-
-  const customThemeCss = useMemo(() => {
-    if (!customTheme) return '';
-    return renderCustomThemePreviewHtml(customTheme, internalCard, 'back').css;
-  }, [customTheme, internalCard]);
+  }, [internalCard, theme, previewCardType]);
 
   // Selected custom box for the sidebar
   const selectedBox = useMemo(() => {
@@ -2163,7 +2149,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   return (
     <div className="w-full flex-1 flex flex-col min-h-0 text-left relative">
       {/* Inject Selected Card Theme CSS & Shared Custom Block CSS */}
-      <style>{`${customThemeCss || theme.css}\n${SHARED_CARD_CSS}\n.card, .comic-card-wrapper, .minimal-card-wrapper, .botanical-wrapper, .quest-card, .notebook-sheet, .minimal-card, .botanical-card { min-height: auto !important; }`}</style>
+      <style>{`${theme.css}\n${SHARED_CARD_CSS}\n.card, .comic-card-wrapper, .minimal-card-wrapper, .botanical-wrapper, .quest-card, .notebook-sheet, .minimal-card, .botanical-card { min-height: auto !important; }`}</style>
 
       {/* Hidden File Input for Local Image Upload */}
       <input

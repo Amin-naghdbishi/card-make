@@ -501,7 +501,7 @@ a.replay-button:hover svg {
 export const minimalDarkTheme: ThemeDefinition = {
   id: 'minimal-dark',
   name: 'Minimal (Dark)',
-  description: 'Clean matte charcoal blank base template ready for Note Type Designer blocks.',
+  description: 'Clean matte charcoal minimalist flashcard with centered prompt and structured icon rows.',
   frontHtml: minimalFrontNormalHtml,
   backHtml: minimalBackHtml,
   css,

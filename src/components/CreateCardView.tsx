@@ -167,17 +167,9 @@ export const CreateCardView: React.FC<CreateCardViewProps> = ({
       setCardType('normal');
     }
     setEditableCard((prev) =>
-      prev
-        ? {
-            ...prev,
-            modelName: def,
-            noteType: def,
-            cardType: detectedType,
-            customThemeId: settings.activeCustomThemeId,
-          }
-        : null
+      prev ? { ...prev, modelName: def, noteType: def, cardType: detectedType } : null
     );
-  }, [settings.anki?.defaultNoteType, settings.theme, settings.activeCustomThemeId]);
+  }, [settings.anki?.defaultNoteType, settings.theme]);
 
   const handleNoteTypeChange = useCallback((newModelName: string) => {
     setSelectedNoteType(newModelName);
@@ -463,8 +455,6 @@ export const CreateCardView: React.FC<CreateCardViewProps> = ({
         mainBoxStyles: editableCard?.mainBoxStyles || undefined,
         needsPhoto: photoChoice === 'yes' || !!editableCard?.imageBase64,
         modelName: selectedNoteType,
-        customThemeId: editableCard?.customThemeId || settings.activeCustomThemeId,
-        customThemeBlockValues: editableCard?.customThemeBlockValues || undefined,
       };
 
       const pipelineRes = await runFullPipeline({
@@ -673,9 +663,8 @@ export const CreateCardView: React.FC<CreateCardViewProps> = ({
       tags: editorTags,
       modelName: selectedNoteType,
       noteType: selectedNoteType,
-      customThemeId: settings.activeCustomThemeId,
     };
-  }, [editableCard, generatedCard, word, cardType, photoChoice, editorTags, selectedNoteType, settings.activeCustomThemeId]);
+  }, [editableCard, generatedCard, word, cardType, photoChoice, editorTags, selectedNoteType]);
 
   const isAiEnabled = settings.ai?.enabled !== false;
   const isCardAlreadyComplete = useMemo(() => isCardComplete(previewDisplayCard), [previewDisplayCard]);

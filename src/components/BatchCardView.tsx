@@ -299,12 +299,11 @@ export const BatchCardView: React.FC<BatchCardViewProps> = ({ settings }) => {
             ...prev,
             modelName: def,
             noteType: def,
-            customThemeId: settings.activeCustomThemeId,
             ...(nextCardType ? { cardType: nextCardType } : {}),
           }
         : null
     );
-  }, [settings.anki?.defaultNoteType, settings.theme, settings.activeCustomThemeId]);
+  }, [settings.anki?.defaultNoteType, settings.theme]);
 
   const syncNoteTypeFromItem = (item: BatchItem) => {
     const card = item.cardData || batchItemToCardData(item);
@@ -601,8 +600,6 @@ export const BatchCardView: React.FC<BatchCardViewProps> = ({ settings }) => {
             tags: cardTags,
             allowAi: cardAllowAi,
             modelName: effectiveModel,
-            customThemeId: item.cardData?.customThemeId || settings.activeCustomThemeId,
-            customThemeBlockValues: item.cardData?.customThemeBlockValues,
           },
           cardType: effectiveCardType,
           modelName: effectiveModel,

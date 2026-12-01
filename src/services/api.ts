@@ -12,7 +12,6 @@ import {
   SmartImagesConfig,
   AIPromptsConfig,
   CardAudioSelection,
-  CustomNoteTypeTheme,
 } from '../types';
 import { OllamaModelTag } from '../../server/ollama';
 import { PiperVoice, PiperDiagnosticResult } from '../../server/piper';
@@ -610,53 +609,6 @@ export async function moveNoteDeck(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ noteId, newDeck: deck, url }),
-  });
-  return res.json();
-}
-
-// --- Custom Note Type Designer Themes ---
-export async function fetchCustomNoteTypes(): Promise<{
-  success: boolean;
-  themes: CustomNoteTypeTheme[];
-  error?: string;
-}> {
-  const res = await fetch('/api/custom-note-types');
-  return res.json();
-}
-
-export async function saveCustomNoteType(
-  theme: CustomNoteTypeTheme
-): Promise<{
-  success: boolean;
-  theme?: CustomNoteTypeTheme;
-  themes?: CustomNoteTypeTheme[];
-  error?: string;
-}> {
-  const res = await fetch('/api/custom-note-types', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ theme }),
-  });
-  return res.json();
-}
-
-export async function deleteCustomNoteType(
-  id: string
-): Promise<{ success: boolean; themes?: CustomNoteTypeTheme[]; error?: string }> {
-  const res = await fetch(`/api/custom-note-types/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
-  return res.json();
-}
-
-export async function syncCustomNoteTypeToAnki(
-  id: string,
-  url?: string
-): Promise<{ success: boolean; message?: string; error?: string }> {
-  const res = await fetch(`/api/custom-note-types/${encodeURIComponent(id)}/sync-anki`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
   });
   return res.json();
 }
