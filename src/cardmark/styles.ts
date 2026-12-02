@@ -56,7 +56,7 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
   min-height: 100% !important;
   background-color: #2B2B2E !important;
   color: #F4F4F5 !important;
-  padding: 20px 24px !important;
+  padding: 26px 28px !important;
   box-sizing: border-box !important;
   font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
@@ -67,26 +67,32 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
   margin: 0 auto !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 14px !important;
+  gap: 16px !important;
 }
 
 .cm-side-content {
   display: flex !important;
   flex-direction: column !important;
-  gap: 12px !important;
+  gap: 14px !important;
 }
 
 .cm-heading {
   margin: 4px 0 2px 0 !important;
   color: #FFFFFF !important;
-  font-weight: 700 !important;
-  line-height: 1.35 !important;
-  letter-spacing: -0.01em !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+  letter-spacing: -0.02em !important;
 }
 
-.cm-heading-1 { font-size: clamp(24px, 4.5vw, 32px) !important; }
-.cm-heading-2 { font-size: clamp(19px, 3.5vw, 23px) !important; color: #E4E4E7 !important; }
-.cm-heading-3 { font-size: clamp(16px, 2.8vw, 18px) !important; color: #D4D4D8 !important; }
+.cm-heading-1 { font-size: clamp(26px, 5vw, 36px) !important; }
+.cm-heading-2 {
+  font-size: clamp(18px, 3vw, 22px) !important;
+  font-weight: 700 !important;
+  color: #F4F4F5 !important;
+  padding-bottom: 6px !important;
+  border-bottom: 1px solid #3F3F45 !important;
+}
+.cm-heading-3 { font-size: clamp(15px, 2.5vw, 17px) !important; font-weight: 600 !important; color: #D4D4D8 !important; }
 
 .cm-paragraph {
   margin: 0 !important;
@@ -130,11 +136,11 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
 
 .cm-example {
   margin: 2px 0 !important;
-  padding: 10px 14px !important;
+  padding: 12px 16px !important;
   background-color: #232326 !important;
   border: 1px solid #38383E !important;
-  border-inline-start: 3px solid #60A5FA !important;
-  border-radius: 8px !important;
+  border-inline-start: 3px solid #A855F7 !important;
+  border-radius: 10px !important;
   font-size: 15px !important;
   line-height: 1.65 !important;
   color: #F4F4F5 !important;
@@ -142,14 +148,14 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
 
 .cm-quote {
   margin: 2px 0 !important;
-  padding: 11px 14px !important;
-  background-color: rgba(245, 158, 11, 0.08) !important;
-  border: 1px solid rgba(251, 191, 36, 0.25) !important;
-  border-inline-start: 3px solid #FBBF24 !important;
-  border-radius: 8px !important;
+  padding: 12px 16px !important;
+  background-color: rgba(251, 146, 60, 0.08) !important;
+  border: 1px solid rgba(251, 146, 60, 0.25) !important;
+  border-inline-start: 3px solid #FB923C !important;
+  border-radius: 10px !important;
   font-size: 14.5px !important;
   line-height: 1.65 !important;
-  color: #FEF3C7 !important;
+  color: #FFEDD5 !important;
 }
 
 .cm-list {
@@ -184,7 +190,7 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
   width: 100% !important;
   overflow-x: auto !important;
   border: 1px solid #3F3F45 !important;
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   background-color: #232326 !important;
 }
 
@@ -199,12 +205,12 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
   background-color: #202023 !important;
   color: #FFFFFF !important;
   font-weight: 700 !important;
-  padding: 9px 12px !important;
+  padding: 10px 14px !important;
   border-bottom: 1px solid #3F3F45 !important;
 }
 
 .cm-table td {
-  padding: 8px 12px !important;
+  padding: 9px 14px !important;
   color: #E4E4E7 !important;
   border-top: 1px solid #323237 !important;
 }
@@ -212,9 +218,9 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
 .cm-image-figure {
   margin: 4px 0 !important;
   padding: 8px !important;
-  border: 1px solid #3F3F45 !important;
-  border-radius: 10px !important;
-  background-color: #232326 !important;
+  border: 1.5px solid #45454C !important;
+  border-radius: 14px !important;
+  background-color: #252528 !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
@@ -225,7 +231,7 @@ export const CARDMARK_MINIMAL_DARK_CSS = `/* THEME: CARDMARK MINIMAL DARK - Gene
   max-width: 100% !important;
   max-height: 280px !important;
   object-fit: contain !important;
-  border-radius: 6px !important;
+  border-radius: 10px !important;
   display: block !important;
 }
 

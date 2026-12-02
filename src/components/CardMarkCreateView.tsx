@@ -1,21 +1,15 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  FileJson,
   Upload,
-  Sparkles,
-  Play,
-  Eye,
   Plus,
   CheckCircle2,
   AlertCircle,
-  CopyCheck,
   Loader2,
   Volume2,
   Image as ImageIcon,
-  HelpCircle,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   RefreshCw,
   ExternalLink,
   Save,
@@ -26,6 +20,7 @@ import {
   X,
   Trash2,
   Check,
+  ArrowLeftRight,
   Heading as HeadingIcon,
   Type,
   MessageSquareQuote,
@@ -60,7 +55,6 @@ import {
   uploadCardMarkMedia,
 } from '../services/api';
 import { useAppTheme } from '../context/ThemeContext';
-import { useTranslation } from '../i18n';
 
 interface CardMarkCreateViewProps {
   settings: AppSettings;
@@ -86,7 +80,6 @@ function encodeFileBase64(file: File): Promise<{ name: string; base64: string; m
 
 export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings }) => {
   const { isDark } = useAppTheme();
-  const { t } = useTranslation();
 
   const initialDeck = settings.anki?.defaultDeck || 'English::Vocabulary';
   const [rawJson, setRawJson] = useState<string>(SAMPLE_CARDMARK_JSON);
@@ -111,15 +104,14 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const [uploadedImages, setUploadedImages] = useState<Record<string, CardMarkResolvedImageAsset>>({});
   const [uploadedAudios, setUploadedAudios] = useState<Record<string, CardMarkResolvedAudioAsset>>({});
   const [isImporting, setIsImporting] = useState(false);
-  const [isPreviewing, setIsPreviewing] = useState(false);
   const [isSavingSingle, setIsSavingSingle] = useState(false);
+  const [isShowingInAnki, setIsShowingInAnki] = useState(false);
+  const [ankiFeedback, setAnkiFeedback] = useState<string | null>(null);
   const [isGeneratingCardAudio, setIsGeneratingCardAudio] = useState(false);
-  const [showSyntaxHelp, setShowSyntaxHelp] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
-  const mediaFileInputRef = useRef<HTMLInputElement>(null);
   const insertImageInputRef = useRef<HTMLInputElement>(null);
   const inlineTextareaRef = useRef<HTMLTextAreaElement>(null);
   const qRawTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +121,14 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const [activeField, setActiveField] = useState<'q' | 'a'>('a');
   const [sideView, setSideView] = useState<'both' | 'q' | 'a'>('both');
   const [rawEditMode, setRawEditMode] = useState<boolean>(false);
+  const [cardThemeStyle, setCardThemeStyle] = useState<'minimal-dark' | 'minimal-light'>(
+    isDark ? 'minimal-dark' : 'minimal-light'
+  );
+  const [isNoteTypeMenuOpen, setIsNoteTypeMenuOpen] = useState(false);
+  const noteTypeMenuRef = useRef<HTMLDivElement>(null);
+  const [cardCustomBg, setCardCustomBg] = useState<string>('');
+  const [cardCustomBorder, setCardCustomBorder] = useState<string>('');
+  const [showAddBoxMenu, setShowAddBoxMenu] = useState<boolean>(false);
   const [editingBlock, setEditingBlock] = useState<{
     side: 'q' | 'a';
     blockIndex: number;
@@ -168,13 +168,29 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     };
   }, [settings.anki?.url]);
 
+  useEffect(() => {
+    setCardThemeStyle(isDark ? 'minimal-dark' : 'minimal-light');
+  }, [isDark]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (noteTypeMenuRef.current && !noteTypeMenuRef.current.contains(e.target as Node)) {
+        setIsNoteTypeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const parsedBatch = useMemo(
     () => validateAndParseCardMarkJson(rawJson, targetDeck),
     [rawJson, targetDeck]
   );
 
   useEffect(() => {
-    if (parsedBatch.cards.length > 0 && selectedIndex >= parsedBatch.cards.length) {
+    if (parsedBatch.cards.length === 0 && selectedIndex !== 0) {
+      setSelectedIndex(0);
+    } else if (parsedBatch.cards.length > 0 && selectedIndex >= parsedBatch.cards.length) {
       setSelectedIndex(parsedBatch.cards.length - 1);
     }
   }, [parsedBatch.cards.length, selectedIndex]);
@@ -189,6 +205,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     setBlankResults({});
     setBlankMessage({});
     setAudioErrors({});
+    setAnkiFeedback(null);
   }, [selectedIndex]);
 
   const qDoc = useMemo(
@@ -235,53 +252,37 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     }
   };
 
-  const handleAttachMediaFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-    try {
-      const encoded = await Promise.all(files.map(encodeFileBase64));
-      const res = await uploadCardMarkMedia(encoded);
-      if (res.success && res.uploaded) {
-        const nextImgs: Record<string, CardMarkResolvedImageAsset> = { ...uploadedImages };
-        const nextAuds: Record<string, CardMarkResolvedAudioAsset> = { ...uploadedAudios };
-        for (let idx = 0; idx < res.uploaded.length; idx++) {
-          const item = res.uploaded[idx];
-          const srcEncoded = encoded[idx];
-          if (item.mimeType.startsWith('image/')) {
-            nextImgs[item.name] = {
-              src: item.name,
-              fileName: item.name,
-              dataUri: item.dataUri,
-              mimeType: item.mimeType,
-            };
-          } else if (item.mimeType.startsWith('audio/') && srcEncoded) {
-            nextAuds[item.name] = {
-              fileName: item.name,
-              base64: srcEncoded.base64,
-              mimeType: item.mimeType,
-            };
-          }
-        }
-        setUploadedImages(nextImgs);
-        setUploadedAudios(nextAuds);
-        setBannerMessage(`Uploaded ${res.uploaded.length} media file(s) ready for preview & Anki.`);
-        setBannerError(null);
-      } else {
-        setBannerError(res.error || 'Media upload failed');
-      }
-    } catch (err: any) {
-      setBannerError(err?.message || 'Failed to upload media');
-    } finally {
-      e.target.value = '';
-    }
+  const handleClearJson = () => {
+    setRawJson('');
+    setManagedMeta({});
+    setSelectedIndex(0);
+    setEditingBlock(null);
+    setEditingBlockText('');
+    setBannerMessage(null);
+    setBannerError(null);
+    setAnkiFeedback(null);
   };
 
   const handleRawJsonChange = (nextText: string) => {
     setRawJson(nextText);
+    const trimmed = nextText.trim();
+    if (!trimmed) {
+      setManagedMeta({});
+      setSelectedIndex(0);
+      setBannerMessage(null);
+      setBannerError(null);
+      setAnkiFeedback(null);
+      return;
+    }
     try {
-      const obj = JSON.parse(nextText.trim());
+      const obj = JSON.parse(trimmed);
       if (obj && typeof obj === 'object' && !Array.isArray(obj) && typeof obj.deck === 'string' && obj.deck.trim()) {
         setTargetDeck(obj.deck.trim());
+      }
+      const nextParsed = validateAndParseCardMarkJson(nextText, targetDeck);
+      if (nextParsed.cards.length === 0) {
+        setManagedMeta({});
+        setSelectedIndex(0);
       }
     } catch {
       // Ignore partial JSON while typing
@@ -358,38 +359,28 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     setSelectedIndex(nextCards.length - 1);
   };
 
-  const handlePreviewAll = async () => {
-    setIsPreviewing(true);
+  const handleShowInAnki = async () => {
+    const noteId = selectedMeta?.noteId;
+    if (!noteId) return;
+    setIsShowingInAnki(true);
+    setAnkiFeedback(null);
     setBannerError(null);
-    setBannerMessage(null);
     try {
-      const res = await previewCardMark({
-        json: rawJson,
-        deck: targetDeck,
-        synthesizeAudio: false,
-      });
-      if (!res.success && res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (Array.isArray(res.cards)) {
-        setManagedMeta((prev) => {
-          const next = { ...prev };
-          for (const item of res.cards!) {
-            next[item.index] = {
-              ...(next[item.index] || { status: 'idle' }),
-              audioAssets: { ...(next[item.index]?.audioAssets || {}), ...item.audioAssets },
-              imageAssets: { ...(next[item.index]?.imageAssets || {}), ...item.imageAssets },
-            };
-          }
-          return next;
-        });
-        setBannerMessage(`Previewed ${res.cards.length} card(s) and resolved local/URL media.`);
+      const res = await openInAnki({ noteId, url: settings.anki?.url });
+      if (res.success) {
+        setAnkiFeedback(`✓ Opened #${noteId}`);
+        setTimeout(() => setAnkiFeedback(null), 3500);
+      } else {
+        const msg = res.error || 'Anki is not running or note not found';
+        setAnkiFeedback(`✕ ${msg}`);
+        setBannerError(`Could not open Note #${noteId} in Anki: ${msg}`);
       }
     } catch (err: any) {
-      setBannerError(err?.message || 'Preview failed');
+      const msg = err?.message || 'Failed to connect to Anki';
+      setAnkiFeedback(`✕ ${msg}`);
+      setBannerError(`Could not connect to Anki: ${msg}`);
     } finally {
-      setIsPreviewing(false);
+      setIsShowingInAnki(false);
     }
   };
 
@@ -1444,17 +1435,20 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             }
 
             // Visual rendered CardMark block (click to edit inline)
-            const wrapHoverClass = `group relative rounded-md px-1.5 py-1 -mx-1.5 transition-colors cursor-text ${
-              isDark ? 'hover:bg-zinc-800/45' : 'hover:bg-slate-100/80'
+            const cardIsDark = cardThemeStyle === 'minimal-dark';
+            const wrapHoverClass = `group relative px-2 py-1.5 -mx-2 transition-colors cursor-text ${
+              cardIsDark ? 'hover:bg-white/[0.04]' : 'hover:bg-zinc-100/80'
             }`;
 
             switch (block.type) {
               case 'heading': {
                 const headingCls =
                   block.level === 1
-                    ? 'text-2xl sm:text-3xl font-bold tracking-tight'
+                    ? 'text-2xl sm:text-3xl font-extrabold tracking-tight'
                     : block.level === 2
-                    ? 'text-lg sm:text-xl font-bold'
+                    ? `text-lg sm:text-xl font-bold pb-1.5 border-b ${
+                        cardIsDark ? 'border-[#3F3F45]' : 'border-zinc-200'
+                      }`
                     : 'text-base font-semibold';
                 const Tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
                 return (
@@ -1464,7 +1458,18 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     className={wrapHoverClass}
                     title="Click to edit"
                   >
-                    <Tag dir="auto" className={`${headingCls} ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    <Tag
+                      dir="auto"
+                      className={`${headingCls} ${
+                        cardIsDark
+                          ? block.level === 3
+                            ? 'text-zinc-300'
+                            : 'text-white'
+                          : block.level === 3
+                          ? 'text-zinc-700'
+                          : 'text-zinc-900'
+                      }`}
+                    >
                       {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
                     </Tag>
                   </div>
@@ -1480,7 +1485,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   >
                     <p
                       dir="auto"
-                      className={`text-[15px] leading-relaxed ${isDark ? 'text-zinc-200' : 'text-slate-800'}`}
+                      className={`text-[15px] leading-relaxed ${
+                        cardIsDark ? 'text-zinc-200' : 'text-zinc-800'
+                      }`}
                     >
                       {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
                     </p>
@@ -1491,18 +1498,28 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   <div
                     key={`${block.id}_${bIdx}`}
                     onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={`${wrapHoverClass}`}
+                    className={wrapHoverClass}
                     title="Click to edit example"
                   >
                     <div
                       dir="auto"
-                      className={`px-3 py-2 rounded-md border border-l-[3px] border-l-blue-500 text-sm leading-relaxed ${
-                        isDark
-                          ? 'bg-zinc-950/70 border-zinc-800 text-zinc-200'
-                          : 'bg-blue-50/40 border-slate-200 text-slate-800'
+                      className={`flex items-start gap-3 py-3 border-t border-b text-[15px] leading-relaxed ${
+                        cardIsDark
+                          ? 'border-[#3F3F45] text-zinc-100'
+                          : 'border-zinc-200 text-zinc-800'
                       }`}
                     >
-                      {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                      <span className="shrink-0 mt-0.5" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+                          <path
+                            d="M4 11.5C4 7.36 7.58 4 12 4s8 3.36 8 7.5-3.58 7.5-8 7.5c-1.26 0-2.45-.27-3.51-.75L4.5 19.8l1.12-3.22C4.6 15.23 4 13.44 4 11.5z"
+                            fill="#A855F7"
+                          />
+                        </svg>
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                      </div>
                     </div>
                   </div>
                 );
@@ -1516,13 +1533,24 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   >
                     <blockquote
                       dir="auto"
-                      className={`px-3 py-2 rounded-md border border-l-[3px] border-l-amber-400 text-sm leading-relaxed ${
-                        isDark
-                          ? 'bg-amber-500/10 border-amber-400/25 text-amber-100'
-                          : 'bg-amber-50 border-amber-200 text-amber-950'
+                      className={`flex items-start gap-3 py-3 border-t border-b text-sm leading-relaxed ${
+                        cardIsDark
+                          ? 'border-[#3F3F45] text-zinc-300'
+                          : 'border-zinc-200 text-zinc-700'
                       }`}
                     >
-                      {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                      <span className="shrink-0 mt-0.5" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+                          <path
+                            d="M12 3a6 6 0 0 0-3.8 10.65c.62.51 1.05 1.24 1.18 2.04l.12.81h5l.12-.81c.13-.8.56-1.53 1.18-2.04A6 6 0 0 0 12 3z"
+                            fill="#FB923C"
+                          />
+                          <path d="M9.7 17.5h4.6M10.3 20h3.4" stroke="#94A3B8" strokeWidth="1.8" strokeLinecap="round" />
+                        </svg>
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                      </div>
                     </blockquote>
                   </div>
                 );
@@ -1537,9 +1565,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   >
                     <ListTag
                       dir="auto"
-                      className={`pl-5 space-y-1 text-sm leading-relaxed ${
+                      className={`pl-5 space-y-1.5 text-[15px] leading-relaxed ${
                         block.ordered ? 'list-decimal' : 'list-disc'
-                      } ${isDark ? 'text-zinc-200' : 'text-slate-800'}`}
+                      } ${cardIsDark ? 'text-zinc-200' : 'text-zinc-800'}`}
                     >
                       {block.items.map((item, itemIdx) => (
                         <li key={itemIdx}>
@@ -1559,15 +1587,21 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     title="Click to edit table"
                   >
                     <div
-                      className={`overflow-x-auto rounded-md border ${
-                        isDark ? 'border-zinc-800 bg-zinc-950/60' : 'border-slate-200 bg-slate-50/50'
+                      className={`overflow-x-auto border ${
+                        cardIsDark ? 'border-[#3F3F45] bg-[#232326]' : 'border-zinc-200 bg-zinc-50'
                       }`}
                     >
                       <table className="w-full text-xs sm:text-sm border-collapse text-start">
                         <thead>
-                          <tr className={isDark ? 'bg-zinc-900 border-b border-zinc-800' : 'bg-slate-100 border-b border-slate-200'}>
+                          <tr
+                            className={
+                              cardIsDark
+                                ? 'bg-[#202023] border-b border-[#3F3F45] text-white'
+                                : 'bg-zinc-100 border-b border-zinc-200 text-zinc-900'
+                            }
+                          >
                             {block.headers.map((h, hIdx) => (
-                              <th key={hIdx} dir="auto" className="px-3 py-2 font-semibold text-start">
+                              <th key={hIdx} dir="auto" className="px-3.5 py-2.5 font-semibold text-start">
                                 {renderInlineNodes(h, side, `${side}_${bIdx}_th${hIdx}`)}
                               </th>
                             ))}
@@ -1575,9 +1609,12 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         </thead>
                         <tbody>
                           {block.rows.map((row, rIdx) => (
-                            <tr key={rIdx} className={isDark ? 'border-t border-zinc-800/80' : 'border-t border-slate-200'}>
+                            <tr
+                              key={rIdx}
+                              className={cardIsDark ? 'border-t border-[#323237]' : 'border-t border-zinc-200'}
+                            >
                               {row.map((cell, cIdx) => (
-                                <td key={cIdx} dir="auto" className="px-3 py-1.5">
+                                <td key={cIdx} dir="auto" className="px-3.5 py-2">
                                   {renderInlineNodes(cell, side, `${side}_${bIdx}_td${rIdx}_${cIdx}`)}
                                 </td>
                               ))}
@@ -1601,25 +1638,25 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   >
                     {imgSrc ? (
                       <figure
-                        className={`p-2 rounded-md border flex flex-col items-center gap-1.5 ${
-                          isDark ? 'border-zinc-800 bg-zinc-950/60' : 'border-slate-200 bg-slate-50'
+                        className={`p-2 rounded-xl border inline-flex flex-col items-center gap-1.5 ${
+                          cardIsDark ? 'border-[#45454C] bg-[#252528]' : 'border-zinc-200 bg-zinc-50'
                         }`}
                       >
                         <img
                           src={imgSrc}
                           alt={block.alt}
-                          className="max-h-64 w-auto rounded object-contain"
+                          className="max-h-60 w-auto rounded-lg object-contain"
                         />
                         {block.alt && (
-                          <figcaption className={`text-xs ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>
+                          <figcaption className={`text-xs ${cardIsDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                             {block.alt}
                           </figcaption>
                         )}
                       </figure>
                     ) : (
                       <div
-                        className={`p-3 rounded-md border border-dashed text-xs flex items-center justify-between gap-2 ${
-                          isDark ? 'border-zinc-700 text-zinc-400' : 'border-slate-300 text-slate-500'
+                        className={`p-3 border border-dashed text-xs flex items-center justify-between gap-2 ${
+                          cardIsDark ? 'border-[#45454C] text-zinc-400' : 'border-zinc-300 text-zinc-500'
                         }`}
                       >
                         <span className="flex items-center gap-1.5">
@@ -1635,7 +1672,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
               case 'divider':
                 return (
                   <div key={`${block.id}_${bIdx}`} className="group relative py-1 flex items-center gap-2">
-                    <hr className={`flex-1 ${isDark ? 'border-zinc-800' : 'border-slate-200'}`} />
+                    <hr className={`flex-1 border-0 h-px ${cardIsDark ? 'bg-[#3F3F45]' : 'bg-zinc-200'}`} />
                     <button
                       type="button"
                       onClick={() => handleDeleteBlock(side, bIdx)}
@@ -1683,357 +1720,316 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
 
   return (
     <div className="w-full min-h-[calc(100vh-3.5rem)] flex flex-col md:flex-row min-w-0">
-      {/* Left Sidebar: Exact 25% width matching other views */}
-      <div className="w-full md:w-1/4 shrink-0 border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 min-w-0 flex flex-col gap-3 select-none">
-          {/* Header + Actions */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <FileJson className="w-4 h-4 text-blue-500" />
-              <h2 className="text-sm font-bold">{t('create.title', 'Create Cards (CardMark JSON)')}</h2>
-            </div>
+      {/* LEFT COLUMN: 25% width - Minimal Create Controls matching Complete by Tag */}
+      <div className="w-full md:w-1/4 shrink-0 border-r border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 min-w-0 flex flex-col select-none">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Create
+          </h2>
+          <button
+            type="button"
+            onClick={() => jsonFileInputRef.current?.click()}
+            className="px-2 py-1 text-[11px] font-medium border border-zinc-300 dark:border-zinc-700 hover:border-blue-500 bg-transparent text-zinc-700 dark:text-zinc-300 rounded-none flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <Upload className="w-3 h-3" />
+            <span>Load .json</span>
+          </button>
+          <input
+            ref={jsonFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleLoadJsonFile}
+          />
+        </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setShowSyntaxHelp((v) => !v)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 cursor-pointer ${
-                  showSyntaxHelp
-                    ? 'border-blue-500/40 bg-blue-500/15 text-blue-400'
-                    : isDark
-                    ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                <span>Syntax</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => jsonFileInputRef.current?.click()}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 cursor-pointer ${
-                  isDark
-                    ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Load .json</span>
-              </button>
-              <input
-                ref={jsonFileInputRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={handleLoadJsonFile}
-              />
-
-              <button
-                type="button"
-                onClick={() => mediaFileInputRef.current?.click()}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 cursor-pointer ${
-                  isDark
-                    ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>Attach Media</span>
-              </button>
-              <input
-                ref={mediaFileInputRef}
-                type="file"
-                multiple
-                accept="image/*,audio/*"
-                className="hidden"
-                onChange={handleAttachMediaFiles}
-              />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setRawJson(SAMPLE_CARDMARK_JSON);
-                  setTargetDeck('English::Vocabulary');
-                  setManagedMeta({});
-                  setSelectedIndex(0);
-                }}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 cursor-pointer ${
-                  isDark
-                    ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Sample</span>
-              </button>
-            </div>
-          </div>
-
-          {showSyntaxHelp && (
-            <div
-              className={`rounded-lg border p-2.5 text-[11px] space-y-1 leading-relaxed ${
-                isDark
-                  ? 'bg-zinc-950 border-zinc-800 text-zinc-300'
-                  : 'bg-slate-50 border-slate-200 text-slate-700'
-              }`}
-            >
-              <div className="font-bold flex items-center gap-1.5 text-blue-400">
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>CardMark Quick Reference</span>
-              </div>
-              <div className="font-mono text-[10.5px] space-y-0.5">
-                <div># H1 / ## H2 / ### H3 • **word** • *italic* • `code`</div>
-                <div>&gt; Example sentence • &gt;&gt;&gt; Highlight note • - List • 1. Numbered</div>
-                <div>![Caption](image.png or /local/path.png) • @[existing.mp3]</div>
-                <div>[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]text[[/say]]</div>
-                <div>{'{{answer}}'} • {'{{opt1|opt2}}'} • {'{{1:ordered}}'} • | col | + |---|</div>
-              </div>
-            </div>
+        {/* Deck input */}
+        <div className="space-y-1 mb-2.5">
+          <label className="text-xs font-semibold block text-zinc-700 dark:text-zinc-300">
+            Deck
+          </label>
+          <input
+            type="text"
+            list="cm-create-decks"
+            value={targetDeck}
+            onChange={(e) => handleDeckChange(e.target.value)}
+            placeholder="English::Vocabulary"
+            className="w-full px-2.5 py-1.5 border border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-600 focus:border-blue-500 bg-transparent text-xs font-medium rounded-none focus:outline-none transition-colors text-zinc-900 dark:text-zinc-100"
+          />
+          {availableDecks.length > 0 && (
+            <datalist id="cm-create-decks">
+              {availableDecks.map((d) => (
+                <option key={d} value={d} />
+              ))}
+            </datalist>
           )}
+        </div>
 
-          {/* Target Deck */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold shrink-0 opacity-80">Deck:</label>
-            <input
-              type="text"
-              list="cm-create-decks"
-              value={targetDeck}
-              onChange={(e) => handleDeckChange(e.target.value)}
-              placeholder="English::Vocabulary"
-              className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs ${
-                isDark
-                  ? 'bg-zinc-950 border-zinc-800 text-zinc-100'
-                  : 'bg-slate-50 border-slate-200 text-slate-900'
-              }`}
-            />
-            {availableDecks.length > 0 && (
-              <datalist id="cm-create-decks">
-                {availableDecks.map((d) => (
-                  <option key={d} value={d} />
-                ))}
-              </datalist>
+        {/* JSON Input */}
+        <div className="space-y-1 mb-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              CardMark JSON
+            </label>
+            {rawJson.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearJson}
+                className="text-[11px] text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300 cursor-pointer transition-colors"
+                title="Clear JSON input"
+              >
+                Clear
+              </button>
             )}
           </div>
+          <textarea
+            dir="ltr"
+            rows={10}
+            spellCheck={false}
+            value={rawJson}
+            onChange={(e) => handleRawJsonChange(e.target.value)}
+            placeholder='{"deck": "English::Vocabulary", "cards": [...]}'
+            className={`w-full px-2.5 py-2 border bg-transparent text-[11.5px] font-mono leading-relaxed rounded-none focus:outline-none transition-colors text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 ${
+              rawJson.trim().length > 0 && !parsedBatch.valid
+                ? 'border-rose-500/70 focus:border-rose-500'
+                : 'border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-600 focus:border-blue-500'
+            }`}
+          />
+        </div>
 
-          {/* JSON Input */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold opacity-75">CardMark JSON Input</span>
-              <span className="font-mono opacity-60">
-                {parsedBatch.cards.length} card(s) • {parsedBatch.allSayDirectives.length} voice(s)
-              </span>
-            </div>
-            <textarea
-              dir="ltr"
-              rows={11}
-              spellCheck={false}
-              value={rawJson}
-              onChange={(e) => handleRawJsonChange(e.target.value)}
-              className={`w-full rounded-lg border p-2.5 text-[11.5px] font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
-                !parsedBatch.valid
-                  ? 'border-rose-500/60'
-                  : isDark
-                  ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
-                  : 'border-slate-200 bg-slate-50 text-slate-900'
-              }`}
+        <div className="text-xs text-zinc-500 mb-3">
+          {parsedBatch.cards.length} cards
+        </div>
+
+        {/* JSON Errors (only when non-empty & invalid) */}
+        {rawJson.trim().length > 0 && !parsedBatch.valid && parsedBatch.errors.length > 0 && (
+          <div className="mb-3 border border-rose-500/35 bg-rose-500/10 p-2 text-[11px] text-rose-500 dark:text-rose-400 space-y-0.5 max-h-24 overflow-y-auto rounded-none">
+            {parsedBatch.errors.map((err, i) => (
+              <div key={i} className="flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{err.message}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Skip Duplicates Toggle */}
+        <div className="mb-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+          <label className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer py-1">
+            <span>Skip duplicates</span>
+            <input
+              type="checkbox"
+              checked={skipDuplicates}
+              onChange={(e) => setSkipDuplicates(e.target.checked)}
+              className="w-4 h-4 rounded-none border border-zinc-400 dark:border-zinc-600 accent-blue-600 cursor-pointer"
             />
+          </label>
+        </div>
+
+        {/* Primary Rectangular Create Button */}
+        <div className="mb-4">
+          <button
+            type="button"
+            disabled={isImporting || !parsedBatch.valid || parsedBatch.cards.length === 0}
+            onClick={handleImportAll}
+            className="w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs rounded-none cursor-pointer transition-colors"
+          >
+            {isImporting ? 'Creating...' : 'Create'}
+          </button>
+        </div>
+
+        <div className="my-2 border-t border-zinc-200 dark:border-zinc-800" />
+
+        {/* Cards List */}
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              Cards
+            </span>
+            <button
+              type="button"
+              onClick={handleAddCard}
+              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add</span>
+            </button>
           </div>
 
-          {/* JSON Errors */}
-          {!parsedBatch.valid && parsedBatch.errors.length > 0 && (
-            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-400 space-y-0.5 max-h-24 overflow-y-auto">
-              {parsedBatch.errors.map((err, i) => (
-                <div key={i} className="flex items-start gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>{err.message}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Batch Action Bar */}
-          <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-            <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={skipDuplicates}
-                onChange={(e) => setSkipDuplicates(e.target.checked)}
-                className="rounded border-zinc-600"
-              />
-              <span>Skip duplicates</span>
-            </label>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isPreviewing || !parsedBatch.valid}
-                onClick={handlePreviewAll}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                  isDark
-                    ? 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
-                    : 'border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200'
-                }`}
-              >
-                {isPreviewing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Eye className="w-3.5 h-3.5" />
-                )}
-                <span>Preview All</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isImporting || !parsedBatch.valid}
-                onClick={handleImportAll}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                {isImporting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                )}
-                <span>Create in Anki ({parsedBatch.cards.length})</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Card List */}
-          <div className="flex-1 min-h-[160px] flex flex-col gap-1.5 overflow-hidden">
-            <div className="flex items-center justify-between pt-1 border-t border-zinc-800/40">
-              <span className="text-xs font-bold opacity-80">Cards in Batch</span>
-              <button
-                type="button"
-                onClick={handleAddCard}
-                className="text-xs font-medium text-blue-400 hover:text-blue-300 flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Card</span>
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5">
-              {parsedBatch.cards.map((card, idx) => {
+          <div className="flex-1 overflow-y-auto max-h-[350px] space-y-1 pr-1 text-xs border border-zinc-200 dark:border-zinc-800 p-1.5 rounded-none">
+            {parsedBatch.cards.length === 0 ? (
+              <div className="text-zinc-400 text-xs py-4 text-center">
+                Paste CardMark JSON to create cards
+              </div>
+            ) : (
+              parsedBatch.cards.map((card, idx) => {
                 const isSelected = idx === selectedIndex;
                 const meta = managedMeta[card.index];
                 const title = extractCardTitleFromCardMark(card.q);
-                const blanksCount = card.qDoc.blanks.length + card.aDoc.blanks.length;
-                const mediaCount = card.images.length + card.existingAudios.length;
 
                 return (
-                  <button
+                  <div
                     key={`${card.index}_${card.cardKey}`}
-                    type="button"
                     onClick={() => setSelectedIndex(idx)}
-                    className={`w-full text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                    className={`px-2 py-1.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       isSelected
-                        ? isDark
-                          ? 'bg-blue-950/35 border-blue-500/60 text-white'
-                          : 'bg-blue-50 border-blue-400 text-slate-900'
-                        : isDark
-                        ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
-                        : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-slate-300'
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-semibold'
+                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
                     }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-mono opacity-60 shrink-0">#{idx + 1}</span>
-                        <span className="text-xs font-semibold truncate">{title}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-[10px] opacity-65 mt-0.5 font-mono">
-                        {card.sayDirectives.length > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-blue-400">
-                            <Volume2 className="w-2.5 h-2.5" />
-                            {card.sayDirectives.length}
-                          </span>
-                        )}
-                        {blanksCount > 0 && <span>{blanksCount} blank</span>}
-                        {mediaCount > 0 && <span>{mediaCount} media</span>}
-                        {card.tags.length > 0 && <span>#{card.tags[0]}</span>}
-                      </div>
-                    </div>
+                    <span className="truncate flex-1">
+                      {title || `Card #${idx + 1}`}
+                    </span>
 
-                    <div className="shrink-0">
+                    <div className="shrink-0 flex items-center gap-1.5">
                       {meta?.status === 'created' && (
-                        <span className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {meta.noteId ? `#${meta.noteId}` : 'OK'}
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xs">
+                          ✓
                         </span>
                       )}
                       {meta?.status === 'duplicate' && (
-                        <span className="text-[10px] font-semibold text-amber-400 flex items-center gap-1">
-                          <CopyCheck className="w-3.5 h-3.5" />
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold text-[11px]">
                           Dup
+                        </span>
+                      )}
+                      {meta?.status === 'edited' && (
+                        <span className="text-blue-600 dark:text-blue-400 font-semibold text-[11px]">
+                          *
                         </span>
                       )}
                       {meta?.status === 'error' && (
                         <span
                           title={meta.error}
-                          className="text-[10px] font-semibold text-rose-400 flex items-center gap-1"
+                          className="text-rose-600 dark:text-rose-400 font-semibold text-[11px]"
                         >
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          Err
+                          Error
+                        </span>
+                      )}
+                      {!meta && (
+                        <span className="text-zinc-400 font-mono text-[11px]">
+                          -
                         </span>
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
-              })}
-            </div>
+              })
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Right Main Area: 75% width matching other views, Minimalist Rendered CardMark + Inline Edit */}
-        <div className="w-full md:w-3/4 flex-1 min-w-0 p-4 sm:p-6 flex flex-col gap-4">
-          {selectedCard ? (
-            <>
-              {/* Top Bar: Deck, Tags, Prev/Next, Show in Anki, Save to Anki */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className={`text-xs ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>Deck</span>
-                    <select
-                      value={selectedCard.deck || targetDeck}
-                      onChange={(e) =>
-                        handleEditorChange({
-                          q: selectedCard.q,
-                          a: selectedCard.a,
-                          deck: e.target.value,
-                          tags: selectedCard.tags,
-                        })
-                      }
-                      className={`text-xs px-2.5 py-1.5 rounded-md border outline-none cursor-pointer ${
-                        isDark
-                          ? 'bg-zinc-900 border-zinc-700 text-zinc-200'
-                          : 'bg-white border-slate-300 text-slate-800'
-                      }`}
+      {/* RIGHT COLUMN: 75% width - Identical Top Bar, Toolbar, Canvas, and Bottom Navigation as Complete by Tag */}
+      <div className="w-full md:w-3/4 flex-1 min-w-0 p-4 sm:p-6 flex flex-col">
+        {selectedCard ? (
+          <div className="w-full flex flex-col gap-0 flex-1 min-h-0">
+            {/* 1. TOP CONTEXT BAR: Note Type & Deck | Tags | Show Card in Anki | Save to Anki */}
+            <div className="w-full flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800 text-xs">
+              {/* Left: Note Type and Deck Selection */}
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0" ref={noteTypeMenuRef}>
+                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 shrink-0">
+                    Note Type
+                  </label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsNoteTypeMenuOpen((prev) => !prev)}
+                      aria-expanded={isNoteTypeMenuOpen}
+                      aria-haspopup="listbox"
+                      className="px-2.5 py-1 text-xs font-medium border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 rounded-none cursor-pointer focus:outline-none focus:border-blue-500 hover:border-zinc-400 dark:hover:border-zinc-600 flex items-center gap-1.5 max-w-[165px]"
                     >
-                      {!availableDecks.includes(selectedCard.deck || targetDeck) && (
-                        <option value={selectedCard.deck || targetDeck}>{selectedCard.deck || targetDeck}</option>
-                      )}
-                      {availableDecks.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
+                      <span className="truncate">
+                        {cardThemeStyle === 'minimal-dark' ? 'Minimal (Dark)' : 'Minimal (Light)'}
+                      </span>
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    </button>
+
+                    {isNoteTypeMenuOpen && (
+                      <div
+                        role="listbox"
+                        className="absolute left-0 top-full mt-1 min-w-[200px] z-50 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-2xl py-1 rounded-none"
+                      >
+                        {(
+                          [
+                            { id: 'minimal-dark', label: 'Minimal (Dark)' },
+                            { id: 'minimal-light', label: 'Minimal (Light)' },
+                          ] as const
+                        ).map((opt) => {
+                          const isSel = cardThemeStyle === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSel}
+                              onClick={() => {
+                                setCardThemeStyle(opt.id);
+                                setIsNoteTypeMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                isSel
+                                  ? 'bg-blue-600 text-white font-semibold'
+                                  : 'text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
+                  {selectedMeta?.noteId && (
+                    <span className="text-[10px] px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 rounded-none font-semibold">
+                      Detected
+                    </span>
+                  )}
+                </div>
 
-                  <div className={`h-4 w-px ${isDark ? 'bg-zinc-800' : 'bg-slate-200'}`} />
+                <div className="h-4 w-px bg-zinc-300 dark:bg-zinc-700 hidden sm:block" />
 
-                  {/* Tags */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`text-xs ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>Tags</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 shrink-0">
+                    Deck
+                  </label>
+                  <select
+                    value={selectedCard.deck || targetDeck}
+                    onChange={(e) =>
+                      handleEditorChange({
+                        q: selectedCard.q,
+                        a: selectedCard.a,
+                        deck: e.target.value,
+                        tags: selectedCard.tags,
+                      })
+                    }
+                    className="px-2.5 py-1 text-xs font-medium border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 rounded-none cursor-pointer focus:outline-none focus:border-blue-500 hover:border-zinc-400 dark:hover:border-zinc-600 max-w-[170px] truncate"
+                  >
+                    {availableDecks.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                    {!availableDecks.includes(selectedCard.deck || targetDeck) && (
+                      <option value={selectedCard.deck || targetDeck}>{selectedCard.deck || targetDeck}</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {/* Right: Tags, Show Card in Anki, and Save to Anki */}
+              <div className="flex items-center gap-3 flex-wrap">
+                {/* Tags */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Tags</span>
+                  <div className="flex items-center gap-1 flex-wrap">
                     {selectedCard.tags.map((tag) => (
                       <span
                         key={tag}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border ${
-                          isDark
-                            ? 'bg-zinc-900 border-zinc-700 text-zinc-300'
-                            : 'bg-slate-100 border-slate-200 text-slate-700'
-                        }`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 rounded-none font-medium"
                       >
-                        {tag}
+                        <span>{tag}</span>
                         <button
                           type="button"
                           onClick={() =>
@@ -2044,9 +2040,10 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                               tags: selectedCard.tags.filter((tItem) => tItem !== tag),
                             })
                           }
-                          className="opacity-60 hover:opacity-100 cursor-pointer"
+                          className="hover:text-rose-500 cursor-pointer ml-0.5 font-bold"
+                          title={`Remove tag ${tag}`}
                         >
-                          <X className="w-2.5 h-2.5" />
+                          ×
                         </button>
                       </span>
                     ))}
@@ -2080,269 +2077,262 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                           setNewTagInput('');
                         }}
                         placeholder="tag..."
-                        className={`w-20 text-[11px] px-1.5 py-0.5 rounded border outline-none ${
-                          isDark
-                            ? 'bg-zinc-900 border-zinc-700 text-zinc-200'
-                            : 'bg-white border-slate-300 text-slate-800'
-                        }`}
+                        className="w-20 px-1.5 py-0.5 text-[11px] border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 rounded-none focus:outline-none focus:border-blue-500"
                       />
                     ) : (
                       <button
                         type="button"
                         onClick={() => setShowTagInput(true)}
-                        className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer ${
-                          isDark
-                            ? 'border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
-                            : 'border-slate-300 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-                        }`}
+                        className="w-5 h-5 flex items-center justify-center border border-zinc-300 dark:border-zinc-700 hover:border-blue-500 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 rounded-none cursor-pointer"
                         title="Add tag"
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
                 </div>
 
-                {/* Right: Prev/Next + Show in Anki + Save to Anki */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {parsedBatch.cards.length > 1 && (
-                    <div
-                      className={`inline-flex items-center rounded-md border text-xs ${
-                        isDark ? 'border-zinc-700 bg-zinc-900 text-zinc-300' : 'border-slate-300 bg-white text-slate-700'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        disabled={selectedIndex <= 0}
-                        onClick={() => setSelectedIndex((i) => Math.max(0, i - 1))}
-                        className="px-2 py-1.5 disabled:opacity-40 hover:bg-zinc-800/40 cursor-pointer"
-                        title="Previous Card"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-2 py-1 text-[11px] font-mono border-x border-inherit">
-                        {selectedIndex + 1} / {parsedBatch.cards.length}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={selectedIndex >= parsedBatch.cards.length - 1}
-                        onClick={() => setSelectedIndex((i) => Math.min(parsedBatch.cards.length - 1, i + 1))}
-                        className="px-2 py-1.5 disabled:opacity-40 hover:bg-zinc-800/40 cursor-pointer"
-                        title="Next Card"
-                      >
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                {/* Show Card in Anki Button (always visible, matches Complete by Tag) */}
+                <button
+                  type="button"
+                  onClick={handleShowInAnki}
+                  disabled={!selectedMeta?.noteId || isShowingInAnki}
+                  title={
+                    selectedMeta?.noteId
+                      ? `Show Note #${selectedMeta.noteId} in Anki Browser GUI`
+                      : 'Save or Create the card in Anki first'
+                  }
+                  className={`px-2.5 py-1 text-xs font-medium rounded-none border flex items-center gap-1.5 transition-colors ${
+                    selectedMeta?.noteId
+                      ? 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-400 dark:text-zinc-600 cursor-not-allowed opacity-50'
+                  }`}
+                >
+                  {isShowingInAnki ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ExternalLink className="w-3.5 h-3.5" />
                   )}
+                  <span>Show Card in Anki</span>
+                </button>
+                {ankiFeedback && (
+                  <span className="text-[11px] font-mono text-zinc-500">{ankiFeedback}</span>
+                )}
 
-                  {selectedMeta?.noteId && (
-                    <button
-                      type="button"
-                      onClick={() => openInAnki({ noteId: selectedMeta.noteId!, url: settings.anki?.url })}
-                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-                        isDark
-                          ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                          : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Show Card in Anki</span>
-                    </button>
+                {/* Primary Save to Anki Button */}
+                <button
+                  type="button"
+                  onClick={handleSaveSelectedCardToAnki}
+                  disabled={isSavingSingle}
+                  className="px-3 py-1 text-xs font-semibold rounded-none bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {isSavingSingle ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save to Anki</span>
+                    </>
                   )}
+                </button>
+              </div>
+            </div>
 
-                  <button
-                    type="button"
-                    onClick={handleSaveSelectedCardToAnki}
-                    disabled={isSavingSingle}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium border flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                      isDark
-                        ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'
-                        : 'bg-slate-900 hover:bg-slate-800 border-slate-900 text-white'
-                    }`}
-                  >
-                    {isSavingSingle ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                    <span>Save to Anki</span>
-                  </button>
-                </div>
+            {/* 2. SECOND TOOLBAR: Blue Mode Toggles | BG & Border | Formatting & Insert | Refresh Audio */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 text-xs">
+              {/* Left: Blue Toggle Buttons matching Back / Standard */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSideView((prev) => (prev === 'both' ? 'q' : prev === 'q' ? 'a' : 'both'))
+                  }
+                  className="px-3 py-1 font-semibold rounded-none border bg-blue-600 text-white border-blue-600 hover:bg-blue-500 hover:border-blue-500 active:bg-blue-700 transition-all duration-150 cursor-pointer flex items-center gap-1.5"
+                  title="Switch card side view (Front + Back / Front / Back)"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>{sideView === 'both' ? 'Front + Back' : sideView === 'q' ? 'Front' : 'Back'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBlock(null);
+                    setRawEditMode((v) => !v);
+                  }}
+                  className="px-3 py-1 font-semibold rounded-none border bg-blue-600 text-white border-blue-600 hover:bg-blue-500 hover:border-blue-500 active:bg-blue-700 transition-all duration-150 cursor-pointer flex items-center gap-1.5"
+                  title="Switch between Visual CardMark and Raw CardMark"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>{rawEditMode ? 'Raw' : 'Visual'}</span>
+                </button>
               </div>
 
-              {/* Second Toolbar: Side Filter, Mode, Real CardMark Formatting & Insert Tools, Refresh Audio */}
-              <div
-                className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${
-                  isDark ? 'border-zinc-800' : 'border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  {(['both', 'q', 'a'] as const).map((mode) => (
+              {/* Right: BG/Border Swatches + Formatting Toolbar + Refresh Audio */}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2.5">
+                  <label className="flex items-center gap-1 cursor-pointer" title="Card background color">
+                    <span className="font-semibold text-zinc-600 dark:text-zinc-400 text-xs">BG</span>
+                    <span
+                      className="w-5 h-5 border border-zinc-300 dark:border-zinc-700 rounded-none inline-block"
+                      style={{
+                        backgroundColor:
+                          cardCustomBg || (cardThemeStyle === 'minimal-dark' ? '#2B2B2E' : '#FFFFFF'),
+                      }}
+                    />
+                    <input
+                      type="color"
+                      value={cardCustomBg || (cardThemeStyle === 'minimal-dark' ? '#2B2B2E' : '#FFFFFF')}
+                      onChange={(e) => setCardCustomBg(e.target.value)}
+                      className="sr-only"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer" title="Card border color">
+                    <span className="font-semibold text-zinc-600 dark:text-zinc-400 text-xs">Border</span>
+                    <span
+                      className="w-5 h-5 border border-zinc-300 dark:border-zinc-700 rounded-none inline-block"
+                      style={{
+                        backgroundColor:
+                          cardCustomBorder || (cardThemeStyle === 'minimal-dark' ? '#3F3F45' : '#E4E4E7'),
+                      }}
+                    />
+                    <input
+                      type="color"
+                      value={cardCustomBorder || (cardThemeStyle === 'minimal-dark' ? '#3F3F45' : '#E4E4E7')}
+                      onChange={(e) => setCardCustomBorder(e.target.value)}
+                      className="sr-only"
+                    />
+                  </label>
+                  {(cardCustomBg || cardCustomBorder) && (
                     <button
-                      key={mode}
                       type="button"
                       onClick={() => {
-                        setSideView(mode);
-                        if (mode === 'q' || mode === 'a') setActiveField(mode);
+                        setCardCustomBg('');
+                        setCardCustomBorder('');
                       }}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                        sideView === mode
-                          ? 'bg-blue-600 text-white'
-                          : isDark
-                          ? 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/70'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                      }`}
+                      className="text-[10px] text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                      title="Reset card BG/Border"
                     >
-                      {mode === 'both' ? 'Front + Back' : mode === 'q' ? 'Question' : 'Answer'}
+                      Reset
                     </button>
-                  ))}
+                  )}
+                </div>
+
+                {/* Formatting & CardMark Insert Toolbar */}
+                <div className="flex items-center gap-0.5 border border-zinc-200 dark:border-zinc-800 px-1 py-0.5 bg-white dark:bg-zinc-900 rounded-none">
+                  <button
+                    type="button"
+                    disabled={!canFormatSelection}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormatting('**', '**', 'bold')}
+                    className="w-6 h-6 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
+                    title={canFormatSelection ? 'Bold (**text**)' : 'Click a text block to format'}
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canFormatSelection}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormatting('*', '*', 'italic')}
+                    className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
+                    title={canFormatSelection ? 'Italic (*text*)' : 'Click a text block to format'}
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canFormatSelection}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormatting('~~', '~~', 'strike')}
+                    className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
+                    title={canFormatSelection ? 'Strikethrough (~~text~~)' : 'Click a text block to format'}
+                  >
+                    <Strikethrough className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canFormatSelection}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormatting('`', '`', 'code')}
+                    className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
+                    title={canFormatSelection ? 'Code (`code`)' : 'Click a text block to format'}
+                  >
+                    <Code2 className="w-3.5 h-3.5" />
+                  </button>
+
+                  <div className="h-3.5 w-px bg-zinc-300 dark:bg-zinc-700 mx-1" />
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingBlock(null);
-                      setRawEditMode((v) => !v);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
-                      rawEditMode
-                        ? 'border-blue-500/60 bg-blue-500/15 text-blue-400'
-                        : isDark
-                        ? 'border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
-                        : 'border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                    title="Toggle raw CardMark editor"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleInsertBlock('say')}
+                    className="px-1.5 h-6 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer rounded-none"
+                    title="Insert [[say]] voice segment"
                   >
-                    Raw
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Say</span>
                   </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {/* Real CardMark Formatting Group (enabled when editing a text block or Raw mode) */}
-                  <div
-                    className={`inline-flex items-center rounded-md border px-1 py-0.5 gap-0.5 ${
-                      isDark ? 'border-zinc-700 bg-zinc-900/60' : 'border-slate-300 bg-white'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={!canFormatSelection}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyFormatting('**', '**', 'bold')}
-                      className={`p-1 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        isDark ? 'text-zinc-300 hover:bg-zinc-800' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title={canFormatSelection ? 'Bold (**text**)' : 'Click any text block to format'}
-                    >
-                      <Bold className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canFormatSelection}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyFormatting('*', '*', 'italic')}
-                      className={`p-1 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        isDark ? 'text-zinc-300 hover:bg-zinc-800' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title={canFormatSelection ? 'Italic (*text*)' : 'Click any text block to format'}
-                    >
-                      <Italic className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canFormatSelection}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyFormatting('~~', '~~', 'strike')}
-                      className={`p-1 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        isDark ? 'text-zinc-300 hover:bg-zinc-800' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title={canFormatSelection ? 'Strikethrough (~~text~~)' : 'Click any text block to format'}
-                    >
-                      <Strikethrough className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canFormatSelection}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyFormatting('`', '`', 'code')}
-                      className={`p-1 rounded transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        isDark ? 'text-zinc-300 hover:bg-zinc-800' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title={canFormatSelection ? 'Inline Code (`code`)' : 'Click any text block to format'}
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                    </button>
-
-                    <div className={`h-3.5 w-px mx-0.5 ${isDark ? 'bg-zinc-700' : 'bg-slate-200'}`} />
-
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => handleInsertBlock('say')}
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
-                        isDark ? 'text-blue-300 hover:bg-zinc-800' : 'text-blue-700 hover:bg-blue-50'
-                      }`}
-                      title="Insert [[say]] voice clip"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Say</span>
-                    </button>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => handleInsertBlock('blank')}
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
-                        isDark ? 'text-emerald-300 hover:bg-zinc-800' : 'text-emerald-700 hover:bg-emerald-50'
-                      }`}
-                      title="Insert {{blank}} input"
-                    >
-                      {'{{}}'}
-                    </button>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => insertImageInputRef.current?.click()}
-                      className={`p-1 rounded cursor-pointer ${
-                        isDark ? 'text-zinc-300 hover:bg-zinc-800' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                      title="Upload & insert image"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <input
-                      ref={insertImageInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleInsertImageFile}
-                    />
-                  </div>
-
                   <button
                     type="button"
-                    onClick={handleGenerateSelectedAudio}
-                    disabled={isGeneratingCardAudio}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                      isDark
-                        ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleInsertBlock('blank')}
+                    className="px-1.5 h-6 text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center cursor-pointer rounded-none"
+                    title="Insert {{blank}} input"
                   >
-                    {isGeneratingCardAudio ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    )}
-                    <span>Refresh Audio</span>
+                    {'{{}}'}
                   </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertImageInputRef.current?.click()}
+                    className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 flex items-center justify-center cursor-pointer rounded-none"
+                    title="Upload & insert image"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={insertImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleInsertImageFile}
+                  />
                 </div>
+
+                {/* Refresh Audio */}
+                <button
+                  type="button"
+                  onClick={handleGenerateSelectedAudio}
+                  disabled={isGeneratingCardAudio}
+                  className="px-2.5 py-1 font-semibold rounded-none border border-zinc-300 dark:border-zinc-700 hover:border-blue-500 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  {isGeneratingCardAudio ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 text-blue-500" />
+                  )}
+                  <span>Refresh Audio</span>
+                </button>
               </div>
+            </div>
 
-              {(bannerMessage || bannerError || selectedMeta?.error || (qDoc?.errors.length || 0) + (aDoc?.errors.length || 0) > 0) && (
+            {/* 3. WORKSPACE CANVAS: Centered Minimal Card + Add Box Outside */}
+            <div className="w-full flex-1 flex flex-col items-center justify-start min-h-0 py-4 px-2 sm:px-4 bg-zinc-100 dark:bg-zinc-900/60 overflow-y-auto">
+              {(bannerMessage ||
+                bannerError ||
+                selectedMeta?.error ||
+                (qDoc?.errors.length || 0) + (aDoc?.errors.length || 0) > 0) && (
                 <div
-                  className={`max-w-2xl mx-auto w-full px-3 py-2 rounded-md text-xs border ${
-                    bannerError || selectedMeta?.error || (qDoc?.errors.length || 0) + (aDoc?.errors.length || 0) > 0
-                      ? isDark
-                        ? 'bg-rose-950/30 border-rose-800/60 text-rose-300'
-                        : 'bg-rose-50 border-rose-200 text-rose-700'
-                      : isDark
-                      ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  className={`w-full max-w-2xl mb-3 px-3 py-2 text-xs border rounded-none ${
+                    bannerError ||
+                    selectedMeta?.error ||
+                    (qDoc?.errors.length || 0) + (aDoc?.errors.length || 0) > 0
+                      ? 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-300'
+                      : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                   }`}
                 >
                   {bannerError ||
@@ -2353,17 +2343,24 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                 </div>
               )}
 
-              {/* Centered Minimalist CardMark Preview & Inline Editor */}
               <div
-                className={`max-w-2xl mx-auto w-full rounded-lg border overflow-hidden ${
-                  isDark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-white border-slate-200'
+                className={`w-full max-w-2xl transition-all duration-150 ${
+                  cardThemeStyle === 'minimal-dark'
+                    ? 'bg-[#2B2B2E] text-zinc-100'
+                    : 'bg-white text-zinc-900 border border-zinc-200'
                 }`}
+                style={{
+                  ...(cardCustomBg ? { backgroundColor: cardCustomBg } : {}),
+                  ...(cardCustomBorder
+                    ? { borderColor: cardCustomBorder, borderStyle: 'solid', borderWidth: '2px' }
+                    : {}),
+                }}
               >
                 {rawEditMode ? (
                   <>
                     {(sideView === 'both' || sideView === 'q') && (
-                      <div className="p-5 sm:p-6 space-y-1.5">
-                        <div className={`text-[11px] font-medium uppercase ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>
+                      <div className="p-6 sm:p-7 space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase text-zinc-400">
                           Question (CardMark)
                         </div>
                         <textarea
@@ -2374,19 +2371,21 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                           onChange={(e) => updateCardField('q', e.target.value)}
                           rows={Math.max(3, selectedCard.q.split('\n').length)}
                           placeholder="Question / Front CardMark..."
-                          className={`w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed ${
-                            isDark ? 'text-zinc-100 placeholder:text-zinc-600' : 'text-slate-900 placeholder:text-slate-400'
-                          }`}
+                          className="w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed"
                         />
                       </div>
                     )}
                     {(sideView === 'both' || sideView === 'a') && (
                       <div
-                        className={`p-5 sm:p-6 space-y-1.5 ${
-                          sideView === 'both' ? `border-t ${isDark ? 'border-zinc-800' : 'border-slate-200'}` : ''
+                        className={`p-6 sm:p-7 space-y-1.5 ${
+                          sideView === 'both'
+                            ? `border-t ${
+                                cardThemeStyle === 'minimal-dark' ? 'border-[#3F3F45]' : 'border-zinc-200'
+                              }`
+                            : ''
                         }`}
                       >
-                        <div className={`text-[11px] font-medium uppercase ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>
+                        <div className="text-[11px] font-semibold uppercase text-zinc-400">
                           Answer (CardMark)
                         </div>
                         <textarea
@@ -2397,9 +2396,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                           onChange={(e) => updateCardField('a', e.target.value)}
                           rows={Math.max(5, selectedCard.a.split('\n').length)}
                           placeholder="Answer / Back CardMark..."
-                          className={`w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed ${
-                            isDark ? 'text-zinc-200 placeholder:text-zinc-600' : 'text-slate-800 placeholder:text-slate-400'
-                          }`}
+                          className="w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed"
                         />
                       </div>
                     )}
@@ -2407,15 +2404,19 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                 ) : (
                   <>
                     {(sideView === 'both' || sideView === 'q') && (
-                      <div className="p-5 sm:p-6" onClick={() => setActiveField('q')}>
+                      <div className="p-6 sm:p-7" onClick={() => setActiveField('q')}>
                         {renderCardSide('q', qDoc)}
                       </div>
                     )}
                     {(sideView === 'both' || sideView === 'a') && (
                       <div
                         onClick={() => setActiveField('a')}
-                        className={`p-5 sm:p-6 ${
-                          sideView === 'both' ? `border-t ${isDark ? 'border-zinc-800' : 'border-slate-200'}` : ''
+                        className={`p-6 sm:p-7 ${
+                          sideView === 'both'
+                            ? `border-t ${
+                                cardThemeStyle === 'minimal-dark' ? 'border-[#3F3F45]' : 'border-zinc-200'
+                              }`
+                            : ''
                         }`}
                       >
                         {renderCardSide('a', aDoc)}
@@ -2425,51 +2426,97 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                 )}
               </div>
 
-              {/* Bottom Quick-Add CardMark Blocks Bar */}
-              <div className="max-w-2xl mx-auto w-full flex flex-wrap items-center gap-1.5">
-                {[
-                  { kind: 'heading' as const, label: 'Heading', icon: HeadingIcon },
-                  { kind: 'paragraph' as const, label: 'Text', icon: Type },
-                  { kind: 'example' as const, label: 'Example', icon: MessageSquareQuote },
-                  { kind: 'quote' as const, label: 'Note', icon: Quote },
-                  { kind: 'list' as const, label: 'List', icon: ListIcon },
-                  { kind: 'table' as const, label: 'Table', icon: TableIcon },
-                  { kind: 'divider' as const, label: 'Divider', icon: Minus },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.kind}
-                      type="button"
-                      onClick={() => handleInsertBlock(item.kind)}
-                      className={`flex-1 min-w-[88px] py-2 px-2.5 rounded-md border text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                        isDark
-                          ? 'border-zinc-800 text-zinc-300 hover:bg-zinc-900'
-                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Plus className="w-3 h-3 opacity-70" />
-                      <Icon className="w-3.5 h-3.5 opacity-80" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
+              {/* + Add Custom Box Outside the Card (matching UnifiedCardEditor) */}
+              <div className="w-full max-w-2xl mt-4 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddBoxMenu((v) => !v)}
+                  className="w-full py-2 border border-zinc-300 dark:border-zinc-700 hover:border-blue-500 text-zinc-600 dark:text-zinc-400 hover:text-blue-500 text-xs font-semibold rounded-none flex items-center justify-center gap-1.5 cursor-pointer transition-colors bg-white/40 dark:bg-zinc-900/40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Add Custom Box to {targetSideForInsert === 'q' ? 'Front' : 'Back'}</span>
+                </button>
+
+                {showAddBoxMenu && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5">
+                    {[
+                      { kind: 'heading' as const, label: 'Heading', icon: HeadingIcon },
+                      { kind: 'paragraph' as const, label: 'Text', icon: Type },
+                      { kind: 'example' as const, label: 'Example', icon: MessageSquareQuote },
+                      { kind: 'quote' as const, label: 'Note', icon: Quote },
+                      { kind: 'list' as const, label: 'List', icon: ListIcon },
+                      { kind: 'table' as const, label: 'Table', icon: TableIcon },
+                      { kind: 'divider' as const, label: 'Divider', icon: Minus },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.kind}
+                          type="button"
+                          onClick={() => {
+                            handleInsertBlock(item.kind);
+                            setShowAddBoxMenu(false);
+                          }}
+                          className="py-1.5 px-2 border border-zinc-300 dark:border-zinc-700 hover:border-blue-500 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:text-blue-500 text-xs font-medium rounded-none flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Icon className="w-3.5 h-3.5 opacity-80" />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </>
-          ) : (
-            <div
-              className={`flex-1 rounded-lg border flex flex-col items-center justify-center p-8 text-center gap-3 ${
-                isDark ? 'bg-zinc-900/40 border-zinc-800 text-zinc-400' : 'bg-white border-slate-200 text-slate-500'
-              }`}
-            >
-              <FileJson className="w-10 h-10 opacity-40" />
-              <div className="text-sm font-semibold">No valid CardMark card selected</div>
-              <p className="text-xs max-w-md opacity-80">
-                Paste valid CardMark JSON on the left or click Sample to start editing visually.
-              </p>
             </div>
-          )}
-        </div>
+
+            {/* 4. BOTTOM PAGINATION BAR (exact match to Complete by Tag) */}
+            {parsedBatch.cards.length > 1 && (
+              <div className="w-full flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800 text-xs select-none">
+                <button
+                  type="button"
+                  onClick={() => setSelectedIndex((i) => Math.max(0, i - 1))}
+                  disabled={selectedIndex <= 0}
+                  className={`px-3 py-1.5 border border-zinc-300 dark:border-zinc-700 rounded-none flex items-center gap-1 transition-colors cursor-pointer ${
+                    selectedIndex > 0
+                      ? 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                      : 'opacity-40 cursor-not-allowed text-zinc-400'
+                  }`}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                <span className="font-mono text-xs text-zinc-500">
+                  Card {selectedIndex + 1} of {parsedBatch.cards.length}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedIndex((i) => Math.min(parsedBatch.cards.length - 1, i + 1))}
+                  disabled={selectedIndex >= parsedBatch.cards.length - 1}
+                  className={`px-3 py-1.5 border border-zinc-300 dark:border-zinc-700 rounded-none flex items-center gap-1 transition-colors cursor-pointer ${
+                    selectedIndex < parsedBatch.cards.length - 1
+                      ? 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                      : 'opacity-40 cursor-not-allowed text-zinc-400'
+                  }`}
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="w-full flex-1 flex flex-col items-center justify-center border border-zinc-200 dark:border-zinc-800 bg-zinc-100/50 dark:bg-zinc-900/40 p-8 text-center gap-2 rounded-none">
+            <div className="text-sm font-semibold text-zinc-600 dark:text-zinc-300">
+              No card selected
+            </div>
+            <p className="text-xs text-zinc-500 max-w-md">
+              Paste valid CardMark JSON or load a .json file on the left to preview and edit cards.
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
