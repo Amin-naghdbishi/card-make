@@ -48,6 +48,7 @@ import {
 } from '../cardmark';
 import {
   getAnkiDecks,
+  getTTSVoices,
   importCardMarkBatch,
   openInAnki,
   previewCardMark,
@@ -55,6 +56,7 @@ import {
   updateCardMarkNote,
   uploadCardMarkMedia,
 } from '../services/api';
+import type { PiperVoice } from '../../server/piper';
 import { useAppTheme } from '../context/ThemeContext';
 
 interface CardMarkCreateViewProps {
@@ -325,6 +327,7 @@ interface CardMarkEditableSpanProps {
   audioErrors: Record<string, string>;
   blankInputs: Record<string, string>;
   blankResults: Record<string, 'correct' | 'incorrect' | null>;
+  availableVoices: PiperVoice[];
   onChangeCardMark: (newInlineCardMark: string) => void;
   onFocusElement?: (el: HTMLElement, syncFn: () => void) => void;
   onBlurElement?: () => void;
@@ -352,6 +355,7 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
   audioErrors,
   blankInputs,
   blankResults,
+  availableVoices,
   onChangeCardMark,
   onFocusElement,
   onBlurElement,
@@ -498,58 +502,69 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
     if (!textSpan) return;
 
     const origText = sayChip.getAttribute('data-cm-say-text') || textSpan.textContent || '';
-    const voice = sayChip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+    const origVoice = sayChip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
     const lang = sayChip.getAttribute('data-cm-say-lang') || 'en-US';
     const speed = sayChip.getAttribute('data-cm-say-speed') || '1';
 
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.dir = 'auto';
-    input.value = origText;
-    input.setAttribute('data-cm-say-editing', 'true');
-    input.className =
-      'bg-transparent border-b border-blue-400 outline-none text-inherit text-sm px-0.5 min-w-[90px]';
+    const select = document.createElement('select');
+    select.setAttribute('data-cm-say-editing', 'true');
+    select.className = cardIsDark
+      ? 'bg-zinc-900 border border-blue-500 text-zinc-100 text-xs px-1.5 py-0.5 outline-none rounded-none max-w-[200px]'
+      : 'bg-white border border-blue-500 text-zinc-900 text-xs px-1.5 py-0.5 outline-none rounded-none max-w-[200px]';
+
+    const voiceList = availableVoices.length > 0
+      ? availableVoices
+      : [{ id: origVoice, name: origVoice } as PiperVoice];
+    if (!voiceList.some((v) => v.id === origVoice)) {
+      const opt = document.createElement('option');
+      opt.value = origVoice;
+      opt.textContent = origVoice;
+      select.appendChild(opt);
+    }
+    for (const v of voiceList) {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = v.name || v.id;
+      if (v.id === origVoice) opt.selected = true;
+      select.appendChild(opt);
+    }
 
     isEditingSayChipRef.current = true;
-    textSpan.replaceWith(input);
-    input.focus();
-    input.select();
+    textSpan.replaceWith(select);
+    select.focus();
 
     let finished = false;
     const finishEdit = (commit: boolean) => {
       if (finished) return;
       finished = true;
-      const nextVal = commit ? input.value.trim() || origText : origText;
+      const nextVoice = commit ? select.value || origVoice : origVoice;
       const restoredSpan = document.createElement('span');
       restoredSpan.className = 'cm-ce-say-text cursor-text';
-      restoredSpan.title = 'Double-click to edit spoken text';
-      restoredSpan.textContent = nextVal;
+      restoredSpan.title = 'Double-click to choose Piper voice model';
+      restoredSpan.textContent = origText;
 
-      if (commit) {
-        const nextRaw = `[[say voice=${voice} lang=${lang} speed=${speed}]]${nextVal}[[/say]]`;
+      if (commit && nextVoice !== origVoice) {
+        const nextRaw = `[[say voice=${nextVoice} lang=${lang} speed=${speed}]]${origText}[[/say]]`;
         sayChip.setAttribute('data-cm-raw', nextRaw);
-        sayChip.setAttribute('data-cm-say-text', nextVal);
+        sayChip.setAttribute('data-cm-say-voice', nextVoice);
       }
 
-      input.replaceWith(restoredSpan);
+      select.replaceWith(restoredSpan);
       isEditingSayChipRef.current = false;
-      if (commit) {
+      if (commit && nextVoice !== origVoice) {
         emitChangeFromDom();
       }
     };
 
-    input.addEventListener('keydown', (ke) => {
-      if (ke.key === 'Enter') {
-        ke.preventDefault();
-        ke.stopPropagation();
-        finishEdit(true);
-      } else if (ke.key === 'Escape') {
+    select.addEventListener('change', () => finishEdit(true));
+    select.addEventListener('keydown', (ke) => {
+      if (ke.key === 'Escape') {
         ke.preventDefault();
         ke.stopPropagation();
         finishEdit(false);
       }
     });
-    input.addEventListener('blur', () => finishEdit(true));
+    select.addEventListener('blur', () => finishEdit(false));
   };
 
   const Tag = tagName as any;
@@ -584,6 +599,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const [rawJson, setRawJson] = useState<string>(SAMPLE_CARDMARK_JSON);
   const [targetDeck, setTargetDeck] = useState<string>(initialDeck);
   const [availableDecks, setAvailableDecks] = useState<string[]>([]);
+  const [availableVoices, setAvailableVoices] = useState<PiperVoice[]>([]);
   const [skipDuplicates, setSkipDuplicates] = useState<boolean>(true);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
 
@@ -653,6 +669,13 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
       .then((res) => {
         if (mounted && res.success && Array.isArray(res.decks)) {
           setAvailableDecks(res.decks);
+        }
+      })
+      .catch(() => {});
+    getTTSVoices()
+      .then((res) => {
+        if (mounted && res.success && Array.isArray(res.voices)) {
+          setAvailableVoices(res.voices);
         }
       })
       .catch(() => {});
@@ -1577,6 +1600,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
       audioErrors,
       blankInputs,
       blankResults,
+      availableVoices,
       onFocusElement: (el: HTMLElement, syncFn: () => void) => {
         setActiveField(side);
         activeEditableRef.current = { el, sync: syncFn };
