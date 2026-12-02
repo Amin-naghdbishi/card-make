@@ -79,6 +79,504 @@ function encodeFileBase64(file: File): Promise<{ name: string; base64: string; m
   });
 }
 
+function escapeHtmlStr(val: string): string {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function parseSingleInlineLine(raw: string): CardMarkInline[] {
+  if (!raw) return [{ type: 'text', text: '' }];
+  const parsedDoc = parseCardMarkDocument(raw.replace(/\n+/g, '\n'));
+  const combined: CardMarkInline[] = [];
+  parsedDoc.blocks.forEach((b, idx) => {
+    if (idx > 0) combined.push({ type: 'text', text: '\n' });
+    if ('inlines' in b) combined.push(...b.inlines);
+  });
+  return combined.length > 0 ? combined : [{ type: 'text', text: raw }];
+}
+
+function domChildrenToCardMark(parent: Node): string {
+  let out = '';
+  const children = Array.from(parent.childNodes);
+  for (let idx = 0; idx < children.length; idx++) {
+    const child = children[idx];
+    if (child.nodeType === Node.TEXT_NODE) {
+      out += (child.textContent || '').replace(/\u00A0/g, ' ');
+      continue;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    const el = child as HTMLElement;
+
+    const rawToken = el.getAttribute('data-cm-raw');
+    if (rawToken !== null) {
+      out += rawToken;
+      continue;
+    }
+
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'BR') {
+      // Skip trailing sentinel <br> browsers add at end of contentEditable
+      if (idx === children.length - 1) continue;
+      out += '\n';
+      continue;
+    }
+
+    const inner = domChildrenToCardMark(el);
+    if (tag === 'STRONG' || tag === 'B') {
+      out += inner ? `**${inner}**` : '';
+    } else if (tag === 'EM' || tag === 'I') {
+      out += inner ? `*${inner}*` : '';
+    } else if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') {
+      out += inner ? `~~${inner}~~` : '';
+    } else if (tag === 'CODE') {
+      const codeTxt = (el.textContent || '').replace(/\u00A0/g, ' ');
+      out += codeTxt ? `\`${codeTxt}\`` : '';
+    } else if (tag === 'DIV' || tag === 'P') {
+      if (idx > 0 && !out.endsWith('\n')) out += '\n';
+      out += inner;
+    } else {
+      out += inner;
+    }
+  }
+  return out;
+}
+
+function buildSayChipHtml(params: {
+  text: string;
+  voice: string;
+  lang: string;
+  speed: number;
+  key: string;
+  cardIsDark: boolean;
+  hasAudio: boolean;
+  isPlaying: boolean;
+  isSynthPlay: boolean;
+  isRegen: boolean;
+  errMsg?: string;
+}): string {
+  const {
+    text,
+    voice,
+    lang,
+    speed,
+    key,
+    cardIsDark,
+    hasAudio,
+    isPlaying,
+    isSynthPlay,
+    isRegen,
+    errMsg,
+  } = params;
+  const rawTag = `[[say voice=${voice} lang=${lang} speed=${speed}]]${text}[[/say]]`;
+  const chipCls = cardIsDark
+    ? 'inline-flex flex-wrap items-center gap-1.5 px-1.5 py-0.5 rounded-md border align-baseline mx-0.5 bg-blue-500/10 border-blue-500/25 text-zinc-100 select-none'
+    : 'inline-flex flex-wrap items-center gap-1.5 px-1.5 py-0.5 rounded-md border align-baseline mx-0.5 bg-blue-50/80 border-blue-200 text-slate-900 select-none';
+  const playBtnCls = isPlaying
+    ? 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer bg-blue-600 text-white'
+    : hasAudio
+    ? cardIsDark
+      ? 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/35'
+      : 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+    : cardIsDark
+    ? 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer bg-blue-500/20 text-blue-300 hover:bg-blue-500/35'
+    : 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer bg-blue-100 text-blue-700 hover:bg-blue-200';
+  const regenBtnCls = cardIsDark
+    ? 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+    : 'inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer text-slate-500 hover:text-slate-900 hover:bg-slate-200';
+
+  const speakerSvg = isSynthPlay
+    ? '<svg class="w-2.5 h-2.5 sm:w-3 sm:h-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
+    : '<svg class="w-2.5 h-2.5 sm:w-3 sm:h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+
+  const regenSvg = `<svg class="w-2.5 h-2.5 sm:w-3 sm:h-3 ${isRegen ? 'animate-spin text-blue-400' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>`;
+
+  const errHtml = errMsg
+    ? `<span class="inline-flex items-center gap-0.5 text-[10px] text-rose-400 font-medium" title="${escapeHtmlStr(errMsg)}">! ${escapeHtmlStr(errMsg.slice(0, 28))}</span>`
+    : '';
+
+  return `<span contenteditable="false" data-cm-raw="${escapeHtmlStr(rawTag)}" data-cm-say-key="${escapeHtmlStr(key)}" data-cm-say-text="${escapeHtmlStr(text)}" data-cm-say-voice="${escapeHtmlStr(voice)}" data-cm-say-lang="${escapeHtmlStr(lang)}" data-cm-say-speed="${speed}" class="${chipCls}"><span class="cm-ce-say-text cursor-text" title="Double-click to edit spoken text">${escapeHtmlStr(text)}</span><span class="inline-flex items-center gap-0.5"><button type="button" tabindex="-1" data-cm-action="play" title="${escapeHtmlStr(hasAudio ? `Play (${voice} • ${speed}x)` : `Generate & play (${voice} • ${speed}x)`)}" class="${playBtnCls}">${speakerSvg}</button><button type="button" tabindex="-1" data-cm-action="regen" title="Regenerate this audio segment" class="${regenBtnCls}">${regenSvg}</button></span>${errHtml}</span>`;
+}
+
+function buildEditableHtml(
+  inlines: CardMarkInline[],
+  side: 'q' | 'a',
+  opts: {
+    cardIsDark: boolean;
+    mergedAudioAssets: Record<string, CardMarkResolvedAudioAsset>;
+    mergedImageAssets: Record<string, CardMarkResolvedImageAsset>;
+    playingAudioKey: string | null;
+    synthesizingPlayKey: string | null;
+    regeneratingAudioKeys: Record<string, boolean>;
+    audioErrors: Record<string, string>;
+    blankInputs: Record<string, string>;
+    blankResults: Record<string, 'correct' | 'incorrect' | null>;
+  }
+): string {
+  return inlines
+    .map((node) => {
+      switch (node.type) {
+        case 'text':
+          return escapeHtmlStr(node.text).replace(/\n/g, '<br />');
+        case 'bold':
+          return `<strong>${buildEditableHtml(node.children, side, opts)}</strong>`;
+        case 'italic':
+          return `<em>${buildEditableHtml(node.children, side, opts)}</em>`;
+        case 'strike':
+          return `<del>${buildEditableHtml(node.children, side, opts)}</del>`;
+        case 'code':
+          return `<code dir="ltr" class="font-mono text-[0.88em] px-1.5 py-0.5 rounded border mx-0.5 ${
+            opts.cardIsDark ? 'bg-zinc-950 border-zinc-700 text-zinc-200' : 'bg-zinc-100 border-zinc-200 text-zinc-800'
+          }">${escapeHtmlStr(node.text)}</code>`;
+        case 'say': {
+          const asset = opts.mergedAudioAssets[node.key];
+          return buildSayChipHtml({
+            text: node.text,
+            voice: node.voice,
+            lang: node.lang,
+            speed: node.speed,
+            key: node.key,
+            cardIsDark: opts.cardIsDark,
+            hasAudio: Boolean(asset?.base64),
+            isPlaying: opts.playingAudioKey === node.key,
+            isSynthPlay: opts.synthesizingPlayKey === node.key,
+            isRegen: Boolean(opts.regeneratingAudioKeys[node.key]),
+            errMsg: opts.audioErrors[node.key] || asset?.error,
+          });
+        }
+        case 'audio': {
+          const cleanName = sanitizeAudioFileName(node.ref);
+          const asset = opts.mergedAudioAssets[node.ref] || opts.mergedAudioAssets[cleanName];
+          const errKey = `ref:${node.ref}`;
+          const isPlaying = opts.playingAudioKey === errKey;
+          const btnCls = isPlaying
+            ? 'bg-blue-600 border-blue-500 text-white'
+            : asset?.base64
+            ? opts.cardIsDark
+              ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+              : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
+            : opts.cardIsDark
+            ? 'bg-zinc-900 border-zinc-800 text-zinc-500'
+            : 'bg-slate-50 border-slate-200 text-slate-400';
+          return `<span contenteditable="false" data-cm-raw="@[${escapeHtmlStr(node.ref)}]" class="inline-flex items-center gap-1 align-middle mx-0.5 select-none"><button type="button" tabindex="-1" data-cm-action="audio-ref" data-cm-audio-ref="${escapeHtmlStr(node.ref)}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-medium border cursor-pointer ${btnCls}"><svg class="w-2.5 h-2.5 sm:w-3 sm:h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span>${escapeHtmlStr(cleanName)}</span></button></span>`;
+        }
+        case 'blank': {
+          const bKey = `${side}_${node.index}`;
+          const status = opts.blankResults[bKey];
+          const val = opts.blankInputs[bKey] ?? '';
+          const orderHtml =
+            typeof node.order === 'number'
+              ? `<span class="text-[10px] font-bold px-1 py-0.5 rounded border ${
+                  opts.cardIsDark
+                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+                    : 'bg-blue-50 border-blue-200 text-blue-700'
+                }">${node.order}</span>`
+              : '';
+          const inputCls =
+            status === 'correct'
+              ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
+              : status === 'incorrect'
+              ? 'border-rose-500 bg-rose-500/15 text-rose-300'
+              : opts.cardIsDark
+              ? 'border-zinc-600 bg-zinc-950 text-zinc-100 focus:border-blue-500'
+              : 'border-slate-300 bg-slate-50 text-slate-900 focus:border-blue-500';
+          const ansHtml =
+            status === 'incorrect'
+              ? `<span class="text-[11px] font-semibold text-emerald-400">${escapeHtmlStr(node.acceptedAnswers.join(' / '))}</span>`
+              : '';
+          return `<span contenteditable="false" data-cm-raw="{{${escapeHtmlStr(node.raw)}}}" class="inline-flex items-center gap-1 align-middle mx-1 select-none">${orderHtml}<input type="text" dir="auto" data-cm-blank-input="${escapeHtmlStr(bKey)}" data-cm-blank-side="${side}" value="${escapeHtmlStr(val)}" placeholder="${escapeHtmlStr(node.order ? `#${node.order}` : '...')}" class="w-28 sm:w-32 px-2 py-0.5 text-xs sm:text-sm font-medium rounded border outline-none text-center transition-colors ${inputCls}" />${ansHtml}</span>`;
+        }
+        case 'image': {
+          const resolved = opts.mergedImageAssets[node.src];
+          const isHttp = /^https?:\/\//i.test(node.src);
+          const imgSrc = resolved?.dataUri || (isHttp ? node.src : '');
+          const rawImg = `![${node.alt}](${node.src})`;
+          if (imgSrc) {
+            return `<span contenteditable="false" data-cm-raw="${escapeHtmlStr(rawImg)}" class="inline-block align-middle mx-1"><img src="${escapeHtmlStr(imgSrc)}" alt="${escapeHtmlStr(node.alt)}" class="inline-block max-h-24 rounded border border-zinc-700/40 object-contain" /></span>`;
+          }
+          return `<span contenteditable="false" data-cm-raw="${escapeHtmlStr(rawImg)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-dashed text-[11px] mx-1 ${
+            opts.cardIsDark ? 'border-zinc-700 text-zinc-400' : 'border-slate-300 text-slate-500'
+          }">[${escapeHtmlStr(node.alt || node.src)}]</span>`;
+        }
+        default:
+          return '';
+      }
+    })
+    .join('');
+}
+
+interface CardMarkEditableSpanProps {
+  inlines: CardMarkInline[];
+  side: 'q' | 'a';
+  tagName?: 'h1' | 'h2' | 'h3' | 'p' | 'div' | 'span';
+  dir?: 'auto' | 'ltr' | 'rtl';
+  className?: string;
+  placeholder?: string;
+  singleLine?: boolean;
+  cardIsDark: boolean;
+  mergedAudioAssets: Record<string, CardMarkResolvedAudioAsset>;
+  mergedImageAssets: Record<string, CardMarkResolvedImageAsset>;
+  playingAudioKey: string | null;
+  synthesizingPlayKey: string | null;
+  regeneratingAudioKeys: Record<string, boolean>;
+  audioErrors: Record<string, string>;
+  blankInputs: Record<string, string>;
+  blankResults: Record<string, 'correct' | 'incorrect' | null>;
+  onChangeCardMark: (newInlineCardMark: string) => void;
+  onFocusElement?: (el: HTMLElement, syncFn: () => void) => void;
+  onBlurElement?: () => void;
+  onPlaySay: (text: string, voice: string, speed: number, key: string) => void;
+  onRegenSay: (text: string, voice: string, speed: number, key: string) => void;
+  onPlayAudioRef: (ref: string) => void;
+  onBlankInputChange: (bKey: string, value: string) => void;
+  onEvaluateBlanks: (side: 'q' | 'a') => void;
+}
+
+const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
+  inlines,
+  side,
+  tagName = 'p',
+  dir = 'auto',
+  className = '',
+  placeholder = '',
+  singleLine = false,
+  cardIsDark,
+  mergedAudioAssets,
+  mergedImageAssets,
+  playingAudioKey,
+  synthesizingPlayKey,
+  regeneratingAudioKeys,
+  audioErrors,
+  blankInputs,
+  blankResults,
+  onChangeCardMark,
+  onFocusElement,
+  onBlurElement,
+  onPlaySay,
+  onRegenSay,
+  onPlayAudioRef,
+  onBlankInputChange,
+  onEvaluateBlanks,
+}) => {
+  const elRef = useRef<HTMLElement>(null);
+  const isEditingSayChipRef = useRef(false);
+
+  const renderedHtml = useMemo(
+    () =>
+      buildEditableHtml(inlines, side, {
+        cardIsDark,
+        mergedAudioAssets,
+        mergedImageAssets,
+        playingAudioKey,
+        synthesizingPlayKey,
+        regeneratingAudioKeys,
+        audioErrors,
+        blankInputs,
+        blankResults,
+      }),
+    [
+      inlines,
+      side,
+      cardIsDark,
+      mergedAudioAssets,
+      mergedImageAssets,
+      playingAudioKey,
+      synthesizingPlayKey,
+      regeneratingAudioKeys,
+      audioErrors,
+      blankInputs,
+      blankResults,
+    ]
+  );
+
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el || isEditingSayChipRef.current) return;
+    const activeEl = document.activeElement;
+    if (activeEl === el || (activeEl && el.contains(activeEl) && activeEl.tagName === 'INPUT')) {
+      return;
+    }
+    if (el.innerHTML !== renderedHtml) {
+      el.innerHTML = renderedHtml;
+    }
+  }, [renderedHtml]);
+
+  const emitChangeFromDom = useCallback(() => {
+    if (!elRef.current) return;
+    const nextRaw = domChildrenToCardMark(elRef.current);
+    onChangeCardMark(nextRaw);
+  }, [onChangeCardMark]);
+
+  const handleInput = (e: React.FormEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target && target.tagName === 'INPUT') {
+      const bKey = target.getAttribute('data-cm-blank-input');
+      if (bKey) {
+        onBlankInputChange(bKey, (target as HTMLInputElement).value);
+      }
+      return;
+    }
+    emitChangeFromDom();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target && target.tagName === 'INPUT') {
+      const bSide = target.getAttribute('data-cm-blank-side') as 'q' | 'a' | null;
+      if (e.key === 'Enter' && bSide) {
+        e.preventDefault();
+        e.stopPropagation();
+        target.blur();
+        onEvaluateBlanks(bSide);
+      }
+      return;
+    }
+    if (singleLine && e.key === 'Enter') {
+      e.preventDefault();
+      elRef.current?.blur();
+    }
+  };
+
+  const handleClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (!target || !target.closest) return;
+
+    const playBtn = target.closest('[data-cm-action="play"]') as HTMLElement | null;
+    if (playBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const chip = playBtn.closest('[data-cm-say-key]') as HTMLElement | null;
+      if (chip) {
+        const key = chip.getAttribute('data-cm-say-key') || '';
+        const text = chip.getAttribute('data-cm-say-text') || '';
+        const voice = chip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+        const speed = Number(chip.getAttribute('data-cm-say-speed') || '1') || 1;
+        onPlaySay(text, voice, speed, key);
+      }
+      return;
+    }
+
+    const regenBtn = target.closest('[data-cm-action="regen"]') as HTMLElement | null;
+    if (regenBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const chip = regenBtn.closest('[data-cm-say-key]') as HTMLElement | null;
+      if (chip) {
+        const key = chip.getAttribute('data-cm-say-key') || '';
+        const text = chip.getAttribute('data-cm-say-text') || '';
+        const voice = chip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+        const speed = Number(chip.getAttribute('data-cm-say-speed') || '1') || 1;
+        onRegenSay(text, voice, speed, key);
+      }
+      return;
+    }
+
+    const audioRefBtn = target.closest('[data-cm-action="audio-ref"]') as HTMLElement | null;
+    if (audioRefBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const ref = audioRefBtn.getAttribute('data-cm-audio-ref') || '';
+      if (ref) onPlayAudioRef(ref);
+    }
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (!target || !target.closest) return;
+    if (target.closest('button')) return;
+
+    const sayChip = target.closest('[data-cm-say-key]') as HTMLElement | null;
+    if (!sayChip) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const textSpan = sayChip.querySelector('.cm-ce-say-text') as HTMLElement | null;
+    if (!textSpan) return;
+
+    const origText = sayChip.getAttribute('data-cm-say-text') || textSpan.textContent || '';
+    const voice = sayChip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+    const lang = sayChip.getAttribute('data-cm-say-lang') || 'en-US';
+    const speed = sayChip.getAttribute('data-cm-say-speed') || '1';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dir = 'auto';
+    input.value = origText;
+    input.setAttribute('data-cm-say-editing', 'true');
+    input.className =
+      'bg-transparent border-b border-blue-400 outline-none text-inherit text-sm px-0.5 min-w-[90px]';
+
+    isEditingSayChipRef.current = true;
+    textSpan.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const finishEdit = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      const nextVal = commit ? input.value.trim() || origText : origText;
+      const restoredSpan = document.createElement('span');
+      restoredSpan.className = 'cm-ce-say-text cursor-text';
+      restoredSpan.title = 'Double-click to edit spoken text';
+      restoredSpan.textContent = nextVal;
+
+      if (commit) {
+        const nextRaw = `[[say voice=${voice} lang=${lang} speed=${speed}]]${nextVal}[[/say]]`;
+        sayChip.setAttribute('data-cm-raw', nextRaw);
+        sayChip.setAttribute('data-cm-say-text', nextVal);
+      }
+
+      input.replaceWith(restoredSpan);
+      isEditingSayChipRef.current = false;
+      if (commit) {
+        emitChangeFromDom();
+      }
+    };
+
+    input.addEventListener('keydown', (ke) => {
+      if (ke.key === 'Enter') {
+        ke.preventDefault();
+        ke.stopPropagation();
+        finishEdit(true);
+      } else if (ke.key === 'Escape') {
+        ke.preventDefault();
+        ke.stopPropagation();
+        finishEdit(false);
+      }
+    });
+    input.addEventListener('blur', () => finishEdit(true));
+  };
+
+  const Tag = tagName as any;
+
+  return (
+    <Tag
+      ref={elRef}
+      contentEditable
+      suppressContentEditableWarning
+      dir={dir}
+      data-placeholder={placeholder}
+      onFocus={() => {
+        if (elRef.current) onFocusElement?.(elRef.current, emitChangeFromDom);
+      }}
+      onBlur={() => {
+        emitChangeFromDom();
+        onBlurElement?.();
+      }}
+      onInput={handleInput}
+      onKeyDown={handleKeyDown}
+      onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
+      className={`outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-zinc-500 empty:before:pointer-events-none ${className}`}
+    />
+  );
+};
+
 export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings }) => {
   const { isDark } = useAppTheme();
 
@@ -114,12 +612,13 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
 
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const insertImageInputRef = useRef<HTMLInputElement>(null);
-  const inlineTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const activeEditableRef = useRef<{ el: HTMLElement; sync: () => void } | null>(null);
   const qRawTextareaRef = useRef<HTMLTextAreaElement>(null);
   const aRawTextareaRef = useRef<HTMLTextAreaElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const [activeField, setActiveField] = useState<'q' | 'a'>('a');
+  const [hasActiveEditable, setHasActiveEditable] = useState(false);
   const [sideView, setSideView] = useState<'both' | 'q' | 'a'>('both');
   const [rawEditMode, setRawEditMode] = useState<boolean>(false);
   const [cardThemeStyle, setCardThemeStyle] = useState<'minimal-dark' | 'minimal-light'>(
@@ -130,14 +629,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const [cardCustomBg, setCardCustomBg] = useState<string>('');
   const [cardCustomBorder, setCardCustomBorder] = useState<string>('');
   const [showAddBoxMenu, setShowAddBoxMenu] = useState<boolean>(false);
-  const [editingBlock, setEditingBlock] = useState<{
-    side: 'q' | 'a';
-    blockIndex: number;
-    blockType: CardMarkBlock['type'];
-    headingLevel?: 1 | 2 | 3;
-    ordered?: boolean;
-  } | null>(null);
-  const [editingBlockText, setEditingBlockText] = useState<string>('');
+  const [editingImageBlock, setEditingImageBlock] = useState<{ side: 'q' | 'a'; blockIndex: number } | null>(null);
   const [editingImageMeta, setEditingImageMeta] = useState<{ alt: string; src: string }>({ alt: '', src: '' });
   const [showTagInput, setShowTagInput] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
@@ -200,8 +692,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const selectedMeta = selectedCard ? managedMeta[selectedCard.index] : undefined;
 
   useEffect(() => {
-    setEditingBlock(null);
-    setEditingBlockText('');
+    setEditingImageBlock(null);
+    setHasActiveEditable(false);
+    activeEditableRef.current = null;
     setBlankInputs({});
     setBlankResults({});
     setBlankMessage({});
@@ -257,8 +750,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     setRawJson('');
     setManagedMeta({});
     setSelectedIndex(0);
-    setEditingBlock(null);
-    setEditingBlockText('');
+    setEditingImageBlock(null);
+    setHasActiveEditable(false);
+    activeEditableRef.current = null;
     setBannerMessage(null);
     setBannerError(null);
     setAnkiFeedback(null);
@@ -579,154 +1073,102 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     });
   };
 
-  const getEditableTextForBlock = (block: CardMarkBlock): string => {
-    switch (block.type) {
-      case 'heading':
-      case 'paragraph':
-      case 'example':
-      case 'quote':
-        return inlineToCardMark(block.inlines);
-      case 'list':
-        return block.items
-          .map((item, idx) => `${block.ordered ? `${idx + 1}.` : '-'} ${inlineToCardMark(item)}`)
-          .join('\n');
-      case 'table': {
-        const headerRow = `| ${block.headers.map((h) => inlineToCardMark(h)).join(' | ')} |`;
-        const sepRow = `| ${block.headers.map(() => '---').join(' | ')} |`;
-        const dataRows = block.rows.map(
-          (r) => `| ${r.map((c) => inlineToCardMark(c)).join(' | ')} |`
-        );
-        return [headerRow, sepRow, ...dataRows].join('\n');
-      }
-      default:
-        return '';
-    }
-  };
-
-  const startEditingBlock = (side: 'q' | 'a', blockIndex: number, block: CardMarkBlock) => {
-    setActiveField(side);
-    if (block.type === 'divider') return;
-    if (block.type === 'image') {
-      setEditingBlock({ side, blockIndex, blockType: 'image' });
-      setEditingImageMeta({ alt: block.alt, src: block.src });
-      return;
-    }
-    setEditingBlock({
-      side,
-      blockIndex,
-      blockType: block.type,
-      headingLevel: block.type === 'heading' ? block.level : undefined,
-      ordered: block.type === 'list' ? block.ordered : undefined,
-    });
-    setEditingBlockText(getEditableTextForBlock(block));
-  };
-
-  const handleInlineBlockTextChange = (nextRaw: string) => {
-    setEditingBlockText(nextRaw);
-    if (!selectedCard || !editingBlock) return;
-    const doc = editingBlock.side === 'q' ? qDoc : aDoc;
-    if (!doc) return;
-    const blocks = [...doc.blocks];
-    const target = blocks[editingBlock.blockIndex];
-    if (!target) return;
-
-    let updated: CardMarkBlock = target;
-    if (target.type === 'heading') {
-      const parsed = parseCardMarkDocument(nextRaw).blocks[0];
-      updated = {
-        ...target,
-        level: editingBlock.headingLevel || target.level,
-        inlines: parsed && 'inlines' in parsed ? parsed.inlines : [{ type: 'text', text: nextRaw }],
-      };
-    } else if (target.type === 'paragraph' || target.type === 'example' || target.type === 'quote') {
-      const parsedDoc = parseCardMarkDocument(nextRaw.replace(/\n+/g, '\n'));
-      const combinedInlines: CardMarkInline[] = [];
-      parsedDoc.blocks.forEach((b, idx) => {
-        if (idx > 0) combinedInlines.push({ type: 'text', text: '\n' });
-        if ('inlines' in b) combinedInlines.push(...b.inlines);
-      });
-      updated = {
-        ...target,
-        inlines: combinedInlines.length > 0 ? combinedInlines : [{ type: 'text', text: nextRaw }],
-      };
-    } else if (target.type === 'list') {
-      const lines = nextRaw
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-      const isOrdered = lines.length > 0 && /^\d+\.\s*/.test(lines[0]);
-      const items = lines.map((line) => {
-        const cleaned = line.replace(/^(?:\d+\.|[-*])\s*/, '');
-        const parsed = parseCardMarkDocument(cleaned).blocks[0];
-        return parsed && 'inlines' in parsed ? parsed.inlines : [{ type: 'text' as const, text: cleaned }];
-      });
-      updated = {
-        ...target,
-        ordered: isOrdered,
-        items: items.length > 0 ? items : [[{ type: 'text', text: '' }]],
-      };
-    } else if (target.type === 'table') {
-      const parsed = parseCardMarkDocument(nextRaw).blocks.find((b) => b.type === 'table');
-      if (parsed && parsed.type === 'table') {
-        updated = { ...parsed, id: target.id };
-      } else {
-        return;
-      }
-    }
-
-    blocks[editingBlock.blockIndex] = updated;
-    updateCardField(editingBlock.side, blocksToCardMark(blocks));
-  };
-
   const handleDeleteBlock = (side: 'q' | 'a', blockIndex: number) => {
     if (!selectedCard) return;
     const doc = side === 'q' ? qDoc : aDoc;
     if (!doc) return;
     const nextBlocks = doc.blocks.filter((_, i) => i !== blockIndex);
-    setEditingBlock(null);
+    setEditingImageBlock(null);
     updateCardField(side, blocksToCardMark(nextBlocks));
   };
 
-  const getActiveTextEditor = (): {
-    el: HTMLTextAreaElement;
-    currentText: string;
-    apply: (next: string) => void;
-  } | null => {
-    if (!selectedCard) return null;
-    if (!rawEditMode && editingBlock && inlineTextareaRef.current) {
-      return {
-        el: inlineTextareaRef.current,
-        currentText: editingBlockText,
-        apply: handleInlineBlockTextChange,
+  const handleUpdateBlockInlines = (side: 'q' | 'a', blockIndex: number, rawInline: string) => {
+    if (!selectedCard) return;
+    const doc = side === 'q' ? qDoc : aDoc;
+    const blocks = doc ? [...doc.blocks] : [];
+    const nextInlines = parseSingleInlineLine(rawInline);
+    if (blocks.length === 0) {
+      if (!rawInline.trim()) return;
+      const newBlock: CardMarkBlock = {
+        id: `blk_${side}_${Date.now()}`,
+        type: 'paragraph',
+        inlines: nextInlines,
       };
+      updateCardField(side, blocksToCardMark([newBlock]));
+      return;
     }
-    if (rawEditMode) {
-      const side = activeField;
-      const el = side === 'q' ? qRawTextareaRef.current : aRawTextareaRef.current;
-      if (el) {
-        return {
-          el,
-          currentText: side === 'q' ? selectedCard.q : selectedCard.a,
-          apply: (next: string) => updateCardField(side, next),
-        };
-      }
+    const target = blocks[blockIndex];
+    if (!target) return;
+    if (
+      target.type === 'heading' ||
+      target.type === 'paragraph' ||
+      target.type === 'example' ||
+      target.type === 'quote'
+    ) {
+      blocks[blockIndex] = { ...target, inlines: nextInlines };
+      updateCardField(side, blocksToCardMark(blocks));
     }
-    return null;
   };
 
-  const canFormatSelection = Boolean(
-    selectedCard && (rawEditMode || (editingBlock && editingBlock.blockType !== 'image' && editingBlock.blockType !== 'divider'))
-  );
+  const handleUpdateListItem = (
+    side: 'q' | 'a',
+    blockIndex: number,
+    itemIndex: number,
+    rawInline: string
+  ) => {
+    if (!selectedCard) return;
+    const doc = side === 'q' ? qDoc : aDoc;
+    if (!doc) return;
+    const blocks = [...doc.blocks];
+    const target = blocks[blockIndex];
+    if (!target || target.type !== 'list') return;
+    const nextItems = target.items.map((it, idx) =>
+      idx === itemIndex ? parseSingleInlineLine(rawInline) : it
+    );
+    blocks[blockIndex] = { ...target, items: nextItems };
+    updateCardField(side, blocksToCardMark(blocks));
+  };
 
-  const applyFormatting = (prefix: string, suffix: string, fallbackText = 'text') => {
-    const editor = getActiveTextEditor();
-    if (!editor) return;
-    const { el, currentText, apply } = editor;
+  const handleUpdateTableCell = (
+    side: 'q' | 'a',
+    blockIndex: number,
+    isHeader: boolean,
+    rowIndex: number,
+    colIndex: number,
+    rawInline: string
+  ) => {
+    if (!selectedCard) return;
+    const doc = side === 'q' ? qDoc : aDoc;
+    if (!doc) return;
+    const blocks = [...doc.blocks];
+    const target = blocks[blockIndex];
+    if (!target || target.type !== 'table') return;
+    const parsed = parseSingleInlineLine(rawInline);
+    if (isHeader) {
+      const nextHeaders = target.headers.map((h, i) => (i === colIndex ? parsed : h));
+      blocks[blockIndex] = { ...target, headers: nextHeaders };
+    } else {
+      const nextRows = target.rows.map((r, ri) =>
+        ri === rowIndex ? r.map((c, ci) => (ci === colIndex ? parsed : c)) : r
+      );
+      blocks[blockIndex] = { ...target, rows: nextRows };
+    }
+    updateCardField(side, blocksToCardMark(blocks));
+  };
+
+  const canFormatSelection = Boolean(selectedCard && (rawEditMode || hasActiveEditable));
+
+  const applyRawTextareaFormatting = (prefix: string, suffix: string, fallbackText = 'text') => {
+    if (!selectedCard) return;
+    const side = activeField;
+    const el = side === 'q' ? qRawTextareaRef.current : aRawTextareaRef.current;
+    if (!el) return;
+    const currentText = side === 'q' ? selectedCard.q : selectedCard.a;
     const start = el.selectionStart ?? currentText.length;
     const end = el.selectionEnd ?? currentText.length;
     const selected = currentText.slice(start, end) || fallbackText;
     const nextText = currentText.slice(0, start) + prefix + selected + suffix + currentText.slice(end);
-    apply(nextText);
+    updateCardField(side, nextText);
     requestAnimationFrame(() => {
       el.focus();
       const cursorStart = start + prefix.length;
@@ -735,18 +1177,115 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     });
   };
 
+  const insertHtmlAtContentEditableSelection = (html: string): boolean => {
+    const active = activeEditableRef.current;
+    if (!active || !active.el) return false;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !active.el.contains(sel.anchorNode)) return false;
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const frag = document.createDocumentFragment();
+    let lastNode: Node | null = null;
+    while (tmp.firstChild) {
+      lastNode = tmp.firstChild;
+      frag.appendChild(lastNode);
+    }
+    range.insertNode(frag);
+    if (lastNode) {
+      const nextRange = document.createRange();
+      nextRange.setStartAfter(lastNode);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    }
+    active.sync();
+    return true;
+  };
+
+  const applyFormatting = (
+    kind: 'bold' | 'italic' | 'strike' | 'code'
+  ) => {
+    if (rawEditMode) {
+      if (kind === 'bold') applyRawTextareaFormatting('**', '**', 'bold');
+      else if (kind === 'italic') applyRawTextareaFormatting('*', '*', 'italic');
+      else if (kind === 'strike') applyRawTextareaFormatting('~~', '~~', 'strike');
+      else if (kind === 'code') applyRawTextareaFormatting('`', '`', 'code');
+      return;
+    }
+
+    const active = activeEditableRef.current;
+    if (!active || !active.el) return;
+    active.el.focus();
+
+    if (kind === 'bold') {
+      document.execCommand('bold', false);
+      active.sync();
+    } else if (kind === 'italic') {
+      document.execCommand('italic', false);
+      active.sync();
+    } else if (kind === 'strike') {
+      document.execCommand('strikeThrough', false);
+      active.sync();
+    } else if (kind === 'code') {
+      const sel = window.getSelection();
+      const selText = sel && sel.rangeCount > 0 ? sel.toString() : '';
+      const text = selText || 'code';
+      const cardIsDark = cardThemeStyle === 'minimal-dark';
+      const codeCls = cardIsDark
+        ? 'font-mono text-[0.88em] px-1.5 py-0.5 rounded border mx-0.5 bg-zinc-950 border-zinc-700 text-zinc-200'
+        : 'font-mono text-[0.88em] px-1.5 py-0.5 rounded border mx-0.5 bg-zinc-100 border-zinc-200 text-zinc-800';
+      insertHtmlAtContentEditableSelection(`<code dir="ltr" class="${codeCls}">${escapeHtmlStr(text)}</code>`);
+    }
+  };
+
   const handleInsertBlock = (
     kind: 'heading' | 'paragraph' | 'example' | 'quote' | 'list' | 'table' | 'divider' | 'say' | 'blank'
   ) => {
     if (!selectedCard) return;
-    const editor = getActiveTextEditor();
-    if (editor && (kind === 'say' || kind === 'blank')) {
+
+    if (rawEditMode && (kind === 'say' || kind === 'blank')) {
       if (kind === 'say') {
-        applyFormatting('[[say voice=en_US-lessac-medium lang=en-US speed=0.9]]', '[[/say]]', 'Speak this');
+        applyRawTextareaFormatting('[[say voice=en_US-lessac-medium lang=en-US speed=0.9]]', '[[/say]]', 'Speak this');
       } else {
-        applyFormatting('{{', '}}', 'answer');
+        applyRawTextareaFormatting('{{', '}}', 'answer');
       }
       return;
+    }
+
+    if (!rawEditMode && hasActiveEditable && activeEditableRef.current && (kind === 'say' || kind === 'blank')) {
+      const sel = window.getSelection();
+      const selText =
+        sel && sel.rangeCount > 0 && activeEditableRef.current.el.contains(sel.anchorNode)
+          ? sel.toString().trim()
+          : '';
+      const cardIsDark = cardThemeStyle === 'minimal-dark';
+      if (kind === 'say') {
+        const text = selText || 'Speak this';
+        const voice = 'en_US-lessac-medium';
+        const speed = 0.9;
+        const key = '';
+        const chipHtml = buildSayChipHtml({
+          text,
+          voice,
+          lang: 'en-US',
+          speed,
+          key,
+          cardIsDark,
+          hasAudio: false,
+          isPlaying: false,
+          isSynthPlay: false,
+          isRegen: false,
+        });
+        if (insertHtmlAtContentEditableSelection(chipHtml)) return;
+      } else {
+        const ans = selText || 'answer';
+        const blankHtml = `<span contenteditable="false" data-cm-raw="{{${escapeHtmlStr(ans)}}}" class="inline-flex items-center gap-1 align-middle mx-1 select-none"><input type="text" dir="auto" placeholder="..." class="w-28 sm:w-32 px-2 py-0.5 text-xs sm:text-sm font-medium rounded border outline-none text-center ${
+          cardIsDark ? 'border-zinc-600 bg-zinc-950 text-zinc-100' : 'border-slate-300 bg-slate-50 text-slate-900'
+        }" /></span>`;
+        if (insertHtmlAtContentEditableSelection(blankHtml)) return;
+      }
     }
 
     const side = targetSideForInsert;
@@ -813,17 +1352,6 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
 
     const nextBlocks = [...currentBlocks, newBlock];
     updateCardField(side, blocksToCardMark(nextBlocks));
-    if (!rawEditMode && kind !== 'divider') {
-      const newIndex = nextBlocks.length - 1;
-      setEditingBlock({
-        side,
-        blockIndex: newIndex,
-        blockType: newBlock.type,
-        headingLevel: newBlock.type === 'heading' ? newBlock.level : undefined,
-        ordered: newBlock.type === 'list' ? newBlock.ordered : undefined,
-      });
-      setEditingBlockText(getEditableTextForBlock(newBlock));
-    }
   };
 
   const handleInsertImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -847,9 +1375,8 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
         },
       }));
       const alt = up.name.replace(/\.[^.]+$/, '');
-      const editor = getActiveTextEditor();
-      if (editor) {
-        applyFormatting(`![${alt}](${up.name})`, '', '');
+      if (rawEditMode) {
+        applyRawTextareaFormatting(`![${alt}](${up.name})`, '', '');
       } else {
         const side = targetSideForInsert;
         const doc = side === 'q' ? qDoc : aDoc;
@@ -1034,293 +1561,75 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     }));
   };
 
-  const renderInlineNodes = (inlines: CardMarkInline[], side: 'q' | 'a', keyPrefix: string): React.ReactNode => {
-    return inlines.map((node, idx) => {
-      const k = `${keyPrefix}_${idx}`;
-      switch (node.type) {
-        case 'text': {
-          const parts = node.text.split('\n');
-          return (
-            <React.Fragment key={k}>
-              {parts.map((part, pIdx) => (
-                <React.Fragment key={`${k}_p${pIdx}`}>
-                  {pIdx > 0 && <br />}
-                  {part}
-                </React.Fragment>
-              ))}
-            </React.Fragment>
-          );
-        }
-        case 'bold':
-          return (
-            <strong key={k} className={isDark ? 'font-bold text-white' : 'font-bold text-slate-950'}>
-              {renderInlineNodes(node.children, side, k)}
-            </strong>
-          );
-        case 'italic':
-          return (
-            <em key={k} className={isDark ? 'italic text-zinc-200' : 'italic text-slate-700'}>
-              {renderInlineNodes(node.children, side, k)}
-            </em>
-          );
-        case 'strike':
-          return (
-            <del key={k} className="line-through opacity-65">
-              {renderInlineNodes(node.children, side, k)}
-            </del>
-          );
-        case 'code':
-          return (
-            <code
-              key={k}
-              dir="ltr"
-              className={`font-mono text-[0.88em] px-1.5 py-0.5 rounded border mx-0.5 ${
-                isDark
-                  ? 'bg-zinc-950 border-zinc-700 text-zinc-200'
-                  : 'bg-slate-100 border-slate-200 text-slate-800'
-              }`}
-            >
-              {node.text}
-            </code>
-          );
-        case 'say': {
-          const asset = mergedAudioAssets[node.key];
-          const hasAudio = Boolean(asset?.base64);
-          const isPlaying = playingAudioKey === node.key;
-          const isSynthPlay = synthesizingPlayKey === node.key;
-          const isRegen = Boolean(regeneratingAudioKeys[node.key]);
-          const errMsg = audioErrors[node.key] || asset?.error;
-
-          return (
-            <span
-              key={k}
-              onClick={(e) => e.stopPropagation()}
-              className={`inline-flex flex-wrap items-center gap-1.5 px-1.5 py-0.5 rounded-md border align-baseline mx-0.5 ${
-                isDark
-                  ? 'bg-blue-500/10 border-blue-500/25 text-zinc-100'
-                  : 'bg-blue-50/80 border-blue-200 text-slate-900'
-              }`}
-            >
-              <span>{node.text}</span>
-              <span className="inline-flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => handlePlayOrSynthAudio(node.text, node.voice, node.speed, node.key)}
-                  disabled={isSynthPlay || isRegen}
-                  title={
-                    hasAudio
-                      ? `Play audio (${node.voice} • ${node.speed}x)`
-                      : `Generate & play audio (${node.voice} • ${node.speed}x)`
-                  }
-                  className={`inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-50 ${
-                    isPlaying
-                      ? 'bg-blue-600 text-white'
-                      : hasAudio
-                      ? isDark
-                        ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/35'
-                        : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                      : isDark
-                      ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/35'
-                      : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
-                  }`}
-                >
-                  {isSynthPlay ? (
-                    <Loader2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 animate-spin" />
-                  ) : (
-                    <Volume2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRegenerateSingleAudio(node.text, node.voice, node.speed, node.key)}
-                  disabled={isRegen || isSynthPlay}
-                  title="Regenerate this audio segment"
-                  className={`inline-flex items-center justify-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-50 ${
-                    isDark
-                      ? 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
-                      : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200'
-                  }`}
-                >
-                  <RefreshCw className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${isRegen ? 'animate-spin text-blue-400' : ''}`} />
-                </button>
-              </span>
-              {errMsg && (
-                <span
-                  title={errMsg}
-                  className="inline-flex items-center gap-0.5 text-[10px] text-rose-400 font-medium"
-                >
-                  <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-                  <span className="max-w-[140px] truncate">{errMsg}</span>
-                </span>
-              )}
-            </span>
-          );
-        }
-        case 'audio': {
-          const cleanName = sanitizeAudioFileName(node.ref);
-          const asset = mergedAudioAssets[node.ref] || mergedAudioAssets[cleanName];
-          const errKey = `ref:${node.ref}`;
-          const errMsg = audioErrors[errKey];
-          const isPlaying = playingAudioKey === errKey;
-          return (
-            <span
-              key={k}
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 align-middle mx-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => handlePlayExistingAudioRef(node.ref)}
-                title={asset?.base64 ? `Play ${cleanName}` : `Audio "${cleanName}" not attached`}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-medium border cursor-pointer ${
-                  isPlaying
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : asset?.base64
-                    ? isDark
-                      ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
-                      : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
-                    : isDark
-                    ? 'bg-zinc-900 border-zinc-800 text-zinc-500'
-                    : 'bg-slate-50 border-slate-200 text-slate-400'
-                }`}
-              >
-                <Volume2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                <span>{cleanName}</span>
-              </button>
-              {errMsg && (
-                <span className="text-[10px] text-rose-400" title={errMsg}>
-                  <AlertCircle className="w-2.5 h-2.5 inline" />
-                </span>
-              )}
-            </span>
-          );
-        }
-        case 'blank': {
-          const bKey = `${side}_${node.index}`;
-          const status = blankResults[bKey];
-          return (
-            <span
-              key={k}
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 align-middle mx-1"
-            >
-              {typeof node.order === 'number' && (
-                <span
-                  className={`text-[10px] font-bold px-1 py-0.5 rounded border ${
-                    isDark
-                      ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
-                      : 'bg-blue-50 border-blue-200 text-blue-700'
-                  }`}
-                >
-                  {node.order}
-                </span>
-              )}
-              <input
-                type="text"
-                dir="auto"
-                value={blankInputs[bKey] ?? ''}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setBlankInputs((prev) => ({ ...prev, [bKey]: v }));
-                  if (blankResults[bKey]) {
-                    setBlankResults((prev) => ({ ...prev, [bKey]: null }));
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    evaluateSideBlanks(side, false);
-                  }
-                }}
-                placeholder={node.order ? `#${node.order}` : '...'}
-                className={`w-28 sm:w-32 px-2 py-0.5 text-xs sm:text-sm font-medium rounded border outline-none text-center transition-colors ${
-                  status === 'correct'
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
-                    : status === 'incorrect'
-                    ? 'border-rose-500 bg-rose-500/15 text-rose-300'
-                    : isDark
-                    ? 'border-zinc-600 bg-zinc-950 text-zinc-100 focus:border-blue-500'
-                    : 'border-slate-300 bg-slate-50 text-slate-900 focus:border-blue-500'
-                }`}
-              />
-              {status === 'incorrect' && (
-                <span className="text-[11px] font-semibold text-emerald-400">
-                  {node.acceptedAnswers.join(' / ')}
-                </span>
-              )}
-            </span>
-          );
-        }
-        case 'image': {
-          const resolved = mergedImageAssets[node.src];
-          const isHttp = /^https?:\/\//i.test(node.src);
-          const imgSrc = resolved?.dataUri || (isHttp ? node.src : '');
-          if (imgSrc) {
-            return (
-              <img
-                key={k}
-                src={imgSrc}
-                alt={node.alt}
-                className="inline-block max-h-24 rounded border border-zinc-700/40 object-contain mx-1 align-middle"
-              />
-            );
-          }
-          return (
-            <span
-              key={k}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-dashed text-[11px] mx-1 ${
-                isDark ? 'border-zinc-700 text-zinc-400' : 'border-slate-300 text-slate-500'
-              }`}
-            >
-              <ImageIcon className="w-3 h-3" />
-              <span>{node.alt || node.src}</span>
-            </span>
-          );
-        }
-        default:
-          return null;
-      }
-    });
-  };
-
   const renderCardSide = (side: 'q' | 'a', doc: ReturnType<typeof parseCardMarkDocument> | null) => {
     const blocks = doc?.blocks || [];
     const blanks = doc?.blanks || [];
-    const sideLabel = side === 'q' ? 'Question' : 'Answer';
+    const cardIsDark = cardThemeStyle === 'minimal-dark';
+
+    const sharedEditableProps = {
+      side,
+      cardIsDark,
+      mergedAudioAssets,
+      mergedImageAssets,
+      playingAudioKey,
+      synthesizingPlayKey,
+      regeneratingAudioKeys,
+      audioErrors,
+      blankInputs,
+      blankResults,
+      onFocusElement: (el: HTMLElement, syncFn: () => void) => {
+        setActiveField(side);
+        activeEditableRef.current = { el, sync: syncFn };
+        setHasActiveEditable(true);
+      },
+      onBlurElement: () => {
+        // Keep brief check in case focus moves to toolbar with preventDefault
+        requestAnimationFrame(() => {
+          if (!activeEditableRef.current || document.activeElement !== activeEditableRef.current.el) {
+            setHasActiveEditable(false);
+          }
+        });
+      },
+      onPlaySay: handlePlayOrSynthAudio,
+      onRegenSay: handleRegenerateSingleAudio,
+      onPlayAudioRef: handlePlayExistingAudioRef,
+      onBlankInputChange: (bKey: string, val: string) => {
+        setBlankInputs((prev) => ({ ...prev, [bKey]: val }));
+        if (blankResults[bKey]) {
+          setBlankResults((prev) => ({ ...prev, [bKey]: null }));
+        }
+      },
+      onEvaluateBlanks: (bSide: 'q' | 'a') => evaluateSideBlanks(bSide, false),
+    };
 
     return (
       <div className="space-y-3">
         {blocks.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => {
-              setActiveField(side);
-              updateCardField(side, 'New text');
-              setEditingBlock({ side, blockIndex: 0, blockType: 'paragraph' });
-              setEditingBlockText('New text');
-            }}
-            className={`w-full text-left py-3 px-2 rounded border border-dashed text-xs cursor-pointer ${
-              isDark
-                ? 'border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
-                : 'border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-600'
+          <CardMarkEditableSpan
+            {...sharedEditableProps}
+            inlines={[]}
+            tagName="p"
+            placeholder={side === 'q' ? 'Question / Front...' : 'Answer / Back...'}
+            className={`text-[15px] leading-relaxed min-h-[1.5rem] ${
+              cardIsDark ? 'text-zinc-200' : 'text-zinc-800'
             }`}
-          >
-            Click to add {sideLabel.toLowerCase()} content...
-          </button>
+            onChangeCardMark={(val) => handleUpdateBlockInlines(side, 0, val)}
+          />
         ) : (
           blocks.map((block, bIdx) => {
-            const isEditing = editingBlock?.side === side && editingBlock?.blockIndex === bIdx;
+            const isEditingImage =
+              editingImageBlock?.side === side && editingImageBlock?.blockIndex === bIdx;
 
-            if (isEditing && block.type === 'image') {
+            if (isEditingImage && block.type === 'image') {
               return (
                 <div
                   key={`${block.id}_${bIdx}`}
-                  className={`p-3 rounded-md border space-y-2 ${
-                    isDark ? 'bg-zinc-950/70 border-blue-500/40' : 'bg-slate-50 border-blue-300'
+                  className={`p-3 border space-y-2 ${
+                    cardIsDark ? 'bg-zinc-950/70 border-blue-500/40' : 'bg-slate-50 border-blue-300'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-blue-400">Edit Image</span>
+                    <span className="text-[11px] font-medium text-blue-400">Image Properties</span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1332,8 +1641,8 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingBlock(null)}
-                        className="px-2 py-0.5 rounded text-[11px] bg-blue-600 text-white cursor-pointer"
+                        onClick={() => setEditingImageBlock(null)}
+                        className="px-2 py-0.5 text-[11px] bg-blue-600 text-white cursor-pointer"
                       >
                         Done
                       </button>
@@ -1352,8 +1661,8 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         updateCardField(side, blocksToCardMark(nextBlocks));
                       }}
                       placeholder="Image filename or URL"
-                      className={`px-2 py-1 rounded text-xs border outline-none ${
-                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                      className={`px-2 py-1 text-xs border outline-none ${
+                        cardIsDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
                       }`}
                     />
                     <input
@@ -1368,8 +1677,8 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         updateCardField(side, blocksToCardMark(nextBlocks));
                       }}
                       placeholder="Caption / alt text"
-                      className={`px-2 py-1 rounded text-xs border outline-none ${
-                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                      className={`px-2 py-1 text-xs border outline-none ${
+                        cardIsDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
                       }`}
                     />
                   </div>
@@ -1377,83 +1686,21 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
               );
             }
 
-            if (isEditing) {
-              return (
-                <div
-                  key={`${block.id}_${bIdx}`}
-                  className={`rounded-md border p-2.5 space-y-1.5 ${
-                    isDark ? 'bg-zinc-950/60 border-blue-500/45' : 'bg-blue-50/30 border-blue-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <div className="flex items-center gap-1.5">
-                      <span className="uppercase font-semibold text-blue-400">{block.type}</span>
-                      {block.type === 'heading' && (
-                        <select
-                          value={editingBlock.headingLevel || block.level}
-                          onChange={(e) => {
-                            const lvl = Number(e.target.value) as 1 | 2 | 3;
-                            setEditingBlock((prev) => (prev ? { ...prev, headingLevel: lvl } : prev));
-                            const nextBlocks = blocks.map((b, i) =>
-                              i === bIdx && b.type === 'heading' ? { ...b, level: lvl } : b
-                            );
-                            updateCardField(side, blocksToCardMark(nextBlocks));
-                          }}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] ${
-                            isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-200' : 'bg-white border-slate-300 text-slate-800'
-                          }`}
-                        >
-                          <option value={1}>H1</option>
-                          <option value={2}>H2</option>
-                          <option value={3}>H3</option>
-                        </select>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteBlock(side, bIdx)}
-                        className="p-1 text-rose-400 hover:text-rose-300 cursor-pointer"
-                        title="Delete block"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingBlock(null)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] cursor-pointer"
-                      >
-                        <Check className="w-3 h-3" />
-                        <span>Done</span>
-                      </button>
-                    </div>
-                  </div>
-                  <textarea
-                    ref={inlineTextareaRef}
-                    autoFocus
-                    dir="auto"
-                    value={editingBlockText}
-                    onChange={(e) => handleInlineBlockTextChange(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setEditingBlock(null);
-                      }
-                    }}
-                    rows={Math.max(2, Math.min(8, editingBlockText.split('\n').length))}
-                    className={`w-full bg-transparent outline-none resize-y text-sm leading-relaxed font-mono ${
-                      isDark ? 'text-zinc-100' : 'text-slate-900'
-                    }`}
-                  />
-                </div>
-              );
-            }
-
-            // Visual rendered CardMark block (click to edit inline)
-            const cardIsDark = cardThemeStyle === 'minimal-dark';
-            const wrapHoverClass = `group relative px-2 py-1.5 -mx-2 transition-colors cursor-text ${
-              cardIsDark ? 'hover:bg-white/[0.04]' : 'hover:bg-zinc-100/80'
-            }`;
+            const hoverRowCls = 'group relative';
+            const deleteBtn = (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteBlock(side, bIdx);
+                }}
+                className="opacity-0 group-hover:opacity-100 absolute -right-1 top-1 p-1 text-zinc-500 hover:text-rose-400 cursor-pointer transition-opacity"
+                title="Remove block"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            );
 
             switch (block.type) {
               case 'heading': {
@@ -1465,16 +1712,15 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         cardIsDark ? 'border-[#3F3F45]' : 'border-zinc-200'
                       }`
                     : 'text-base font-semibold';
-                const Tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
+                const tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit"
-                  >
-                    <Tag
-                      dir="auto"
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
+                    <CardMarkEditableSpan
+                      {...sharedEditableProps}
+                      inlines={block.inlines}
+                      tagName={tag}
+                      singleLine
+                      placeholder="Heading..."
                       className={`${headingCls} ${
                         cardIsDark
                           ? block.level === 3
@@ -1484,38 +1730,31 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                           ? 'text-zinc-700'
                           : 'text-zinc-900'
                       }`}
-                    >
-                      {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
-                    </Tag>
+                      onChangeCardMark={(val) => handleUpdateBlockInlines(side, bIdx, val)}
+                    />
+                    {deleteBtn}
                   </div>
                 );
               }
               case 'paragraph':
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit"
-                  >
-                    <p
-                      dir="auto"
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
+                    <CardMarkEditableSpan
+                      {...sharedEditableProps}
+                      inlines={block.inlines}
+                      tagName="p"
+                      placeholder="Text..."
                       className={`text-[15px] leading-relaxed ${
                         cardIsDark ? 'text-zinc-200' : 'text-zinc-800'
                       }`}
-                    >
-                      {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
-                    </p>
+                      onChangeCardMark={(val) => handleUpdateBlockInlines(side, bIdx, val)}
+                    />
+                    {deleteBtn}
                   </div>
                 );
               case 'example':
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit example"
-                  >
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
                     <div
                       dir="auto"
                       className={`flex items-start gap-3 py-3 border-t border-b text-[15px] leading-relaxed ${
@@ -1533,19 +1772,21 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         </svg>
                       </span>
                       <div className="flex-1 min-w-0">
-                        {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                        <CardMarkEditableSpan
+                          {...sharedEditableProps}
+                          inlines={block.inlines}
+                          tagName="div"
+                          placeholder="Example sentence..."
+                          onChangeCardMark={(val) => handleUpdateBlockInlines(side, bIdx, val)}
+                        />
                       </div>
                     </div>
+                    {deleteBtn}
                   </div>
                 );
               case 'quote':
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit note"
-                  >
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
                     <blockquote
                       dir="auto"
                       className={`flex items-start gap-3 py-3 border-t border-b text-sm leading-relaxed ${
@@ -1564,20 +1805,22 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         </svg>
                       </span>
                       <div className="flex-1 min-w-0">
-                        {renderInlineNodes(block.inlines, side, `${side}_${bIdx}`)}
+                        <CardMarkEditableSpan
+                          {...sharedEditableProps}
+                          inlines={block.inlines}
+                          tagName="div"
+                          placeholder="Note..."
+                          onChangeCardMark={(val) => handleUpdateBlockInlines(side, bIdx, val)}
+                        />
                       </div>
                     </blockquote>
+                    {deleteBtn}
                   </div>
                 );
               case 'list': {
                 const ListTag = block.ordered ? 'ol' : 'ul';
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit list"
-                  >
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
                     <ListTag
                       dir="auto"
                       className={`pl-5 space-y-1.5 text-[15px] leading-relaxed ${
@@ -1586,21 +1829,25 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     >
                       {block.items.map((item, itemIdx) => (
                         <li key={itemIdx}>
-                          {renderInlineNodes(item, side, `${side}_${bIdx}_li${itemIdx}`)}
+                          <CardMarkEditableSpan
+                            {...sharedEditableProps}
+                            inlines={item}
+                            tagName="span"
+                            singleLine
+                            placeholder="List item..."
+                            className="inline-block min-w-[60px] w-full"
+                            onChangeCardMark={(val) => handleUpdateListItem(side, bIdx, itemIdx, val)}
+                          />
                         </li>
                       ))}
                     </ListTag>
+                    {deleteBtn}
                   </div>
                 );
               }
               case 'table':
                 return (
-                  <div
-                    key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
-                    title="Click to edit table"
-                  >
+                  <div key={`${block.id}_${bIdx}`} className={hoverRowCls}>
                     <div
                       className={`overflow-x-auto border ${
                         cardIsDark ? 'border-[#3F3F45] bg-[#232326]' : 'border-zinc-200 bg-zinc-50'
@@ -1617,7 +1864,17 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                           >
                             {block.headers.map((h, hIdx) => (
                               <th key={hIdx} dir="auto" className="px-3.5 py-2.5 font-semibold text-start">
-                                {renderInlineNodes(h, side, `${side}_${bIdx}_th${hIdx}`)}
+                                <CardMarkEditableSpan
+                                  {...sharedEditableProps}
+                                  inlines={h}
+                                  tagName="span"
+                                  singleLine
+                                  placeholder="Header..."
+                                  className="inline-block min-w-[40px] w-full"
+                                  onChangeCardMark={(val) =>
+                                    handleUpdateTableCell(side, bIdx, true, 0, hIdx, val)
+                                  }
+                                />
                               </th>
                             ))}
                           </tr>
@@ -1630,7 +1887,17 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                             >
                               {row.map((cell, cIdx) => (
                                 <td key={cIdx} dir="auto" className="px-3.5 py-2">
-                                  {renderInlineNodes(cell, side, `${side}_${bIdx}_td${rIdx}_${cIdx}`)}
+                                  <CardMarkEditableSpan
+                                    {...sharedEditableProps}
+                                    inlines={cell}
+                                    tagName="span"
+                                    singleLine
+                                    placeholder="..."
+                                    className="inline-block min-w-[40px] w-full"
+                                    onChangeCardMark={(val) =>
+                                      handleUpdateTableCell(side, bIdx, false, rIdx, cIdx, val)
+                                    }
+                                  />
                                 </td>
                               ))}
                             </tr>
@@ -1638,6 +1905,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         </tbody>
                       </table>
                     </div>
+                    {deleteBtn}
                   </div>
                 );
               case 'image': {
@@ -1647,8 +1915,11 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                 return (
                   <div
                     key={`${block.id}_${bIdx}`}
-                    onClick={() => startEditingBlock(side, bIdx, block)}
-                    className={wrapHoverClass}
+                    onClick={() => {
+                      setEditingImageBlock({ side, blockIndex: bIdx });
+                      setEditingImageMeta({ alt: block.alt, src: block.src });
+                    }}
+                    className={`${hoverRowCls} cursor-pointer`}
                     title="Click to edit image"
                   >
                     {imgSrc ? (
@@ -1681,6 +1952,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         <span className="text-[11px] text-blue-400">Click to edit</span>
                       </div>
                     )}
+                    {deleteBtn}
                   </div>
                 );
               }
@@ -1709,14 +1981,14 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             <button
               type="button"
               onClick={() => evaluateSideBlanks(side, false)}
-              className="px-2.5 py-1 rounded text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+              className="px-2.5 py-1 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer rounded-none"
             >
               Check
             </button>
             <button
               type="button"
               onClick={() => evaluateSideBlanks(side, true)}
-              className={`px-2.5 py-1 rounded text-xs font-medium border cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-medium border cursor-pointer rounded-none ${
                 isDark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -2175,7 +2447,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                 <button
                   type="button"
                   onClick={() => {
-                    setEditingBlock(null);
+                    setEditingImageBlock(null);
                     setRawEditMode((v) => !v);
                   }}
                   className="px-3 py-1 font-semibold rounded-none border bg-blue-600 text-white border-blue-600 hover:bg-blue-500 hover:border-blue-500 active:bg-blue-700 transition-all duration-150 cursor-pointer flex items-center gap-1.5"
@@ -2242,9 +2514,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     type="button"
                     disabled={!canFormatSelection}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFormatting('**', '**', 'bold')}
+                    onClick={() => applyFormatting('bold')}
                     className="w-6 h-6 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
-                    title={canFormatSelection ? 'Bold (**text**)' : 'Click a text block to format'}
+                    title={canFormatSelection ? 'Bold (**text**)' : 'Click inside any text to format'}
                   >
                     <Bold className="w-3.5 h-3.5" />
                   </button>
@@ -2252,9 +2524,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     type="button"
                     disabled={!canFormatSelection}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFormatting('*', '*', 'italic')}
+                    onClick={() => applyFormatting('italic')}
                     className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
-                    title={canFormatSelection ? 'Italic (*text*)' : 'Click a text block to format'}
+                    title={canFormatSelection ? 'Italic (*text*)' : 'Click inside any text to format'}
                   >
                     <Italic className="w-3.5 h-3.5" />
                   </button>
@@ -2262,9 +2534,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     type="button"
                     disabled={!canFormatSelection}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFormatting('~~', '~~', 'strike')}
+                    onClick={() => applyFormatting('strike')}
                     className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
-                    title={canFormatSelection ? 'Strikethrough (~~text~~)' : 'Click a text block to format'}
+                    title={canFormatSelection ? 'Strikethrough (~~text~~)' : 'Click inside any text to format'}
                   >
                     <Strikethrough className="w-3.5 h-3.5" />
                   </button>
@@ -2272,9 +2544,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                     type="button"
                     disabled={!canFormatSelection}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFormatting('`', '`', 'code')}
+                    onClick={() => applyFormatting('code')}
                     className="w-6 h-6 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 flex items-center justify-center cursor-pointer rounded-none disabled:opacity-35 disabled:cursor-not-allowed"
-                    title={canFormatSelection ? 'Code (`code`)' : 'Click a text block to format'}
+                    title={canFormatSelection ? 'Code (`code`)' : 'Click inside any text to format'}
                   >
                     <Code2 className="w-3.5 h-3.5" />
                   </button>
