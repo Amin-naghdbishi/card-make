@@ -72,9 +72,11 @@ import {
   computeCardKey,
   computeSayKey,
   renderCardMarkHtml,
+  isCardMarkContentObject,
   CardMarkResolvedAudioAsset,
   CardMarkResolvedImageAsset,
   CardMarkSayDirective,
+  CardMarkValue,
 } from './src/cardmark';
 
 function stripHtmlForServerTts(html?: string): string {
@@ -3450,8 +3452,8 @@ async function startServer() {
         index: number;
         deck: string;
         tags: string[];
-        q: string;
-        a: string;
+        q: CardMarkValue;
+        a: CardMarkValue;
         cardKey: string;
         qDoc: ReturnType<typeof parseCardMarkDocument>;
         aDoc: ReturnType<typeof parseCardMarkDocument>;
@@ -3481,10 +3483,12 @@ async function startServer() {
           errors: c.errors,
         }));
       } else {
-        const qStr = typeof q === 'string' ? q : '';
-        const aStr = typeof a === 'string' ? a : '';
-        const qDoc = parseCardMarkDocument(qStr, { cardIndex: 0, field: 'q' });
-        const aDoc = parseCardMarkDocument(aStr, { cardIndex: 0, field: 'a' });
+        const qVal: CardMarkValue =
+          typeof q === 'string' || isCardMarkContentObject(q) ? q : '';
+        const aVal: CardMarkValue =
+          typeof a === 'string' || isCardMarkContentObject(a) ? a : '';
+        const qDoc = parseCardMarkDocument(qVal, { cardIndex: 0, field: 'q' });
+        const aDoc = parseCardMarkDocument(aVal, { cardIndex: 0, field: 'a' });
         const sayMap = new Map<string, CardMarkSayDirective>();
         for (const s of [...qDoc.sayDirectives, ...aDoc.sayDirectives]) sayMap.set(s.key, s);
         const imgMap = new Map<string, { alt: string; src: string }>();
@@ -3497,9 +3501,9 @@ async function startServer() {
             index: 0,
             deck: defaultDeck,
             tags: Array.isArray(tags) ? tags : [],
-            q: qStr,
-            a: aStr,
-            cardKey: computeCardKey(qStr, aStr),
+            q: qVal,
+            a: aVal,
+            cardKey: computeCardKey(qVal, aVal),
             qDoc,
             aDoc,
             sayDirectives: Array.from(sayMap.values()),
@@ -3740,8 +3744,8 @@ async function startServer() {
         const createRes = await createCardMarkAnkiNote(ankiUrl, targetDeck, {
           frontHtml: ankiFrontHtml,
           backHtml: ankiBackHtml,
-          cardMarkQ: card.q,
-          cardMarkA: card.a,
+          cardMarkQ: typeof card.q === 'string' ? card.q : JSON.stringify(card.q),
+          cardMarkA: typeof card.a === 'string' ? card.a : JSON.stringify(card.a),
           cardKey: card.cardKey,
           tags: card.tags,
           mediaUploads: cardUploads,
@@ -3795,14 +3799,18 @@ async function startServer() {
   app.post('/api/cardmark/update-note', async (req, res) => {
     try {
       const { noteId, q, a, deck, tags, url } = req.body || {};
-      if (!noteId || typeof q !== 'string' || typeof a !== 'string') {
-        return res.status(400).json({ success: false, error: 'noteId, q, and a are required.' });
+      const validQ = typeof q === 'string' || isCardMarkContentObject(q);
+      const validA = typeof a === 'string' || isCardMarkContentObject(a);
+      if (!noteId || !validQ || !validA) {
+        return res.status(400).json({ success: false, error: 'noteId, q, and a (string or CardMark 2.0 object) are required.' });
       }
+      const qVal = q as CardMarkValue;
+      const aVal = a as CardMarkValue;
       const ankiUrl = url || appSettings.anki.url || 'http://127.0.0.1:8765';
       const piperEndpoint = appSettings.tts.endpoint || 'http://127.0.0.1:5000';
 
-      const qDoc = parseCardMarkDocument(q, { cardIndex: 0, field: 'q' });
-      const aDoc = parseCardMarkDocument(a, { cardIndex: 0, field: 'a' });
+      const qDoc = parseCardMarkDocument(qVal, { cardIndex: 0, field: 'q' });
+      const aDoc = parseCardMarkDocument(aVal, { cardIndex: 0, field: 'a' });
       const parseErrors = [...qDoc.errors, ...aDoc.errors];
       if (parseErrors.length > 0) {
         return res.status(400).json({ success: false, error: parseErrors[0].message, errors: parseErrors });
@@ -3853,12 +3861,12 @@ async function startServer() {
         interactiveBlanks: true,
       });
 
-      const cardKey = computeCardKey(q, a);
+      const cardKey = computeCardKey(qVal, aVal);
       const updRes = await updateCardMarkAnkiNote(ankiUrl, Number(noteId), {
         frontHtml: ankiFrontHtml,
         backHtml: ankiBackHtml,
-        cardMarkQ: q,
-        cardMarkA: a,
+        cardMarkQ: typeof qVal === 'string' ? qVal : JSON.stringify(qVal),
+        cardMarkA: typeof aVal === 'string' ? aVal : JSON.stringify(aVal),
         cardKey,
         deck,
         tags: Array.isArray(tags) ? tags : undefined,

@@ -1,12 +1,21 @@
 import {
   CardMarkBlock,
   CardMarkDocument,
+  CardMarkHtmlContent,
   CardMarkInline,
   CardMarkResolvedAudioAsset,
   CardMarkResolvedImageAsset,
+  CardMarkSvgContent,
+  CardMarkValue,
 } from './types';
 import { escapeHtml } from '../utils/markdown';
 import { parseCardMarkDocument, sanitizeAudioFileName } from './parser';
+import {
+  computeCssScopeId,
+  sanitizeCardMarkHtml,
+  sanitizeCardMarkSvg,
+  scopeCardMarkCss,
+} from './sanitizer';
 
 export interface RenderCardMarkOptions {
   mode: 'preview' | 'anki';
@@ -176,12 +185,57 @@ function renderBlockHtml(block: CardMarkBlock, options: RenderCardMarkOptions): 
   }
 }
 
+function renderV2HtmlBlock(content: CardMarkHtmlContent, seedSuffix: string = ''): string {
+  const safeHtml = sanitizeCardMarkHtml(content.html || '');
+  const scopeClass = computeCssScopeId(`${content.html || ''}\n/*css*/\n${content.css || ''}${seedSuffix}`);
+  const scopedCss = scopeCardMarkCss(content.css, `.${scopeClass}`);
+  const styleTag = scopedCss ? `<style>${scopedCss}</style>\n` : '';
+  return `<div class="cm-v2-html-block ${scopeClass}">${styleTag}${safeHtml}</div>`;
+}
+
+function renderV2SvgBlock(content: CardMarkSvgContent): string {
+  const safeSvg = sanitizeCardMarkSvg(content.content || '');
+  return `<div class="cm-v2-svg-block">${safeSvg}</div>`;
+}
+
 export function renderCardMarkHtml(
-  docOrSource: CardMarkDocument | string,
+  docOrSource: CardMarkDocument | CardMarkValue,
   options: RenderCardMarkOptions
 ): string {
-  const doc = typeof docOrSource === 'string' ? parseCardMarkDocument(docOrSource) : docOrSource;
-  const blocksHtml = doc.blocks.map((b) => renderBlockHtml(b, options)).join('\n');
+  const isDoc =
+    docOrSource !== null &&
+    typeof docOrSource === 'object' &&
+    'blocks' in docOrSource &&
+    'kind' in docOrSource;
+  const doc: CardMarkDocument = isDoc
+    ? (docOrSource as CardMarkDocument)
+    : parseCardMarkDocument(docOrSource as CardMarkValue);
+
+  let innerHtml = '';
+
+  if (doc.kind === 'html' && doc.v2Content?.type === 'html') {
+    innerHtml = renderV2HtmlBlock(doc.v2Content, '_root');
+  } else if (doc.kind === 'svg' && doc.v2Content?.type === 'svg') {
+    innerHtml = renderV2SvgBlock(doc.v2Content);
+  } else if (doc.kind === 'mixed' && doc.v2Content?.type === 'mixed') {
+    const parts: string[] = [];
+    doc.v2Content.blocks.forEach((blk, idx) => {
+      if (blk.type === 'markdown') {
+        const subDoc = doc.v2MixedBlockDocs?.[idx] || parseCardMarkDocument(blk.content);
+        const subHtml = subDoc.blocks.map((b) => renderBlockHtml(b, options)).join('\n');
+        if (subHtml) {
+          parts.push(`<div class="cm-v2-md-block">${subHtml}</div>`);
+        }
+      } else if (blk.type === 'html') {
+        parts.push(renderV2HtmlBlock(blk, `_blk_${idx}`));
+      } else if (blk.type === 'svg') {
+        parts.push(renderV2SvgBlock(blk));
+      }
+    });
+    innerHtml = parts.join('\n');
+  } else {
+    innerHtml = doc.blocks.map((b) => renderBlockHtml(b, options)).join('\n');
+  }
 
   let blanksControlsHtml = '';
   if (doc.blanks.length > 0 && options.interactiveBlanks !== false) {
@@ -195,5 +249,5 @@ export function renderCardMarkHtml(
 </div>`;
   }
 
-  return `<div class="cm-side-content">\n${blocksHtml}${blanksControlsHtml}\n</div>`;
+  return `<div class="cm-side-content${doc.kind !== 'legacy' ? ' cm-v2-side' : ''}">\n${innerHtml}${blanksControlsHtml}\n</div>`;
 }

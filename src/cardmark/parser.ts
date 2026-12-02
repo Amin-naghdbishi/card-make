@@ -4,12 +4,15 @@ import {
   CardMarkBlankInfo,
   CardMarkBlock,
   CardMarkCardInput,
+  CardMarkContentObject,
   CardMarkDocument,
   CardMarkImageRef,
   CardMarkInline,
+  CardMarkMixedBlock,
   CardMarkParseError,
   CardMarkParsedCard,
   CardMarkSayDirective,
+  CardMarkValue,
 } from './types';
 
 function fnv1aHex(input: string): string {
@@ -47,8 +50,37 @@ export function computeSayKey(text: string, voice: string, speed: number): strin
   return `say_${fnv1aHex(`${normalizedVoice}|${normalizedSpeed}|${normalizedText}`)}`;
 }
 
-export function computeCardKey(q: string, a: string): string {
-  return `cm_${fnv1aHex(`${q.trim()}\n---\n${a.trim()}`)}`;
+export function isCardMarkContentObject(val: unknown): val is CardMarkContentObject {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const t = (val as any).type;
+  return t === 'markdown' || t === 'html' || t === 'svg' || t === 'mixed';
+}
+
+export function serializeCardMarkValueForKey(val: CardMarkValue): string {
+  return typeof val === 'string' ? val.trim() : JSON.stringify(val);
+}
+
+/**
+ * Used ONLY when loading stored CardMarkQ/CardMarkA strings back from Anki,
+ * where v2 objects were serialized as JSON strings.
+ */
+export function parseStoredAnkiCardMarkValue(raw: string): CardMarkValue {
+  const trimmed = (raw || '').trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (isCardMarkContentObject(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Not a v2 JSON object; treat as legacy CardMark 1.0 string
+    }
+  }
+  return raw;
+}
+
+export function computeCardKey(q: CardMarkValue, a: CardMarkValue): string {
+  return `cm_${fnv1aHex(`${serializeCardMarkValueForKey(q)}\n---\n${serializeCardMarkValueForKey(a)}`)}`;
 }
 
 export function sanitizeAudioFileName(ref: string): string {
@@ -376,7 +408,229 @@ function makeBlockId(index: number, prefix: string): string {
   return `blk_${prefix}_${index}`;
 }
 
+function emptyCardMarkDocument(
+  kind: CardMarkDocument['kind'],
+  source: CardMarkValue,
+  errors: CardMarkParseError[] = []
+): CardMarkDocument {
+  return {
+    kind,
+    source,
+    blocks: [],
+    sayDirectives: [],
+    images: [],
+    existingAudios: [],
+    blanks: [],
+    errors,
+  };
+}
+
+function parseCardMarkV2Object(
+  input: unknown,
+  context: { cardIndex?: number; field?: 'q' | 'a' } = {}
+): CardMarkDocument {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return emptyCardMarkDocument('legacy', '', [
+      {
+        ...context,
+        message: 'CardMark 2.0 content must be a string or an object with a "type" field.',
+      },
+    ]);
+  }
+
+  const obj = input as Record<string, any>;
+  const contentType = obj.type;
+
+  if (contentType === 'markdown') {
+    if (typeof obj.content !== 'string') {
+      return emptyCardMarkDocument('markdown', obj as CardMarkContentObject, [
+        {
+          ...context,
+          message: 'CardMark 2.0 "markdown" content requires a string "content" field.',
+        },
+      ]);
+    }
+    const parsed = parseCardMarkLegacyString(obj.content, context);
+    return {
+      ...parsed,
+      kind: 'markdown',
+      source: { type: 'markdown', content: obj.content },
+      v2Content: { type: 'markdown', content: obj.content },
+    };
+  }
+
+  if (contentType === 'html') {
+    const errors: CardMarkParseError[] = [];
+    if (typeof obj.html !== 'string') {
+      errors.push({
+        ...context,
+        message: 'CardMark 2.0 "html" content requires a string "html" field.',
+      });
+    }
+    if (obj.css !== undefined && typeof obj.css !== 'string') {
+      errors.push({
+        ...context,
+        message: 'CardMark 2.0 "html" field "css" must be a string if provided.',
+      });
+    }
+    const htmlStr = typeof obj.html === 'string' ? obj.html : '';
+    const cssStr = typeof obj.css === 'string' ? obj.css : undefined;
+    const v2: CardMarkContentObject =
+      cssStr !== undefined ? { type: 'html', html: htmlStr, css: cssStr } : { type: 'html', html: htmlStr };
+    return {
+      ...emptyCardMarkDocument('html', v2, errors),
+      v2Content: v2,
+    };
+  }
+
+  if (contentType === 'svg') {
+    const errors: CardMarkParseError[] = [];
+    const svgStr = typeof obj.content === 'string' ? obj.content : '';
+    if (typeof obj.content !== 'string' || !svgStr.trim()) {
+      errors.push({
+        ...context,
+        message: 'CardMark 2.0 "svg" content requires a non-empty string "content" field.',
+      });
+    } else if (!/<svg[\s>]/i.test(svgStr)) {
+      errors.push({
+        ...context,
+        message: 'CardMark 2.0 "svg" content must contain a valid <svg> root element.',
+      });
+    }
+    const v2: CardMarkContentObject = { type: 'svg', content: svgStr };
+    return {
+      ...emptyCardMarkDocument('svg', v2, errors),
+      v2Content: v2,
+    };
+  }
+
+  if (contentType === 'mixed') {
+    const errors: CardMarkParseError[] = [];
+    if (!Array.isArray(obj.blocks) || obj.blocks.length === 0) {
+      errors.push({
+        ...context,
+        message: 'CardMark 2.0 "mixed" content requires a non-empty "blocks" array.',
+      });
+      const v2: CardMarkContentObject = { type: 'mixed', blocks: [] };
+      return {
+        ...emptyCardMarkDocument('mixed', v2, errors),
+        v2Content: v2,
+        v2MixedBlockDocs: [],
+      };
+    }
+
+    const validBlocks: CardMarkMixedBlock[] = [];
+    const mixedDocs: Array<CardMarkDocument | null> = [];
+    const sayMap = new Map<string, CardMarkSayDirective>();
+    const imgMap = new Map<string, CardMarkImageRef>();
+    const audioMap = new Map<string, CardMarkAudioRef>();
+    const blanks: CardMarkBlankInfo[] = [];
+
+    obj.blocks.forEach((rawBlk: any, bIdx: number) => {
+      if (!rawBlk || typeof rawBlk !== 'object' || Array.isArray(rawBlk)) {
+        errors.push({
+          ...context,
+          message: `Mixed block #${bIdx + 1} must be an object with "type".`,
+        });
+        return;
+      }
+
+      if (rawBlk.type === 'markdown') {
+        if (typeof rawBlk.content !== 'string' || !rawBlk.content.trim()) {
+          errors.push({
+            ...context,
+            message: `Mixed block #${bIdx + 1} ("markdown") requires a non-empty string "content".`,
+          });
+          return;
+        }
+        const subDoc = parseCardMarkLegacyString(rawBlk.content, context);
+        validBlocks.push({ type: 'markdown', content: rawBlk.content });
+        mixedDocs.push(subDoc);
+        errors.push(...subDoc.errors);
+        for (const s of subDoc.sayDirectives) sayMap.set(s.key, s);
+        for (const im of subDoc.images) imgMap.set(im.src, im);
+        for (const au of subDoc.existingAudios) audioMap.set(au.ref, au);
+        for (const bl of subDoc.blanks) {
+          blanks.push({ ...bl, index: blanks.length });
+        }
+      } else if (rawBlk.type === 'html') {
+        if (typeof rawBlk.html !== 'string' || !rawBlk.html.trim()) {
+          errors.push({
+            ...context,
+            message: `Mixed block #${bIdx + 1} ("html") requires a non-empty string "html".`,
+          });
+          return;
+        }
+        if (rawBlk.css !== undefined && typeof rawBlk.css !== 'string') {
+          errors.push({
+            ...context,
+            message: `Mixed block #${bIdx + 1} ("html") field "css" must be a string.`,
+          });
+        }
+        const blk: CardMarkMixedBlock =
+          typeof rawBlk.css === 'string'
+            ? { type: 'html', html: rawBlk.html, css: rawBlk.css }
+            : { type: 'html', html: rawBlk.html };
+        validBlocks.push(blk);
+        mixedDocs.push(null);
+      } else if (rawBlk.type === 'svg') {
+        if (typeof rawBlk.content !== 'string' || !rawBlk.content.trim()) {
+          errors.push({
+            ...context,
+            message: `Mixed block #${bIdx + 1} ("svg") requires a non-empty string "content".`,
+          });
+          return;
+        }
+        if (!/<svg[\s>]/i.test(rawBlk.content)) {
+          errors.push({
+            ...context,
+            message: `Mixed block #${bIdx + 1} ("svg") must contain a valid <svg> element.`,
+          });
+        }
+        validBlocks.push({ type: 'svg', content: rawBlk.content });
+        mixedDocs.push(null);
+      } else {
+        errors.push({
+          ...context,
+          message: `Mixed block #${bIdx + 1} has unsupported type "${String(rawBlk.type)}". Allowed: markdown, html, svg.`,
+        });
+      }
+    });
+
+    const v2: CardMarkContentObject = { type: 'mixed', blocks: validBlocks };
+    return {
+      kind: 'mixed',
+      source: v2,
+      blocks: [],
+      v2Content: v2,
+      v2MixedBlockDocs: mixedDocs,
+      sayDirectives: Array.from(sayMap.values()),
+      images: Array.from(imgMap.values()),
+      existingAudios: Array.from(audioMap.values()),
+      blanks,
+      errors,
+    };
+  }
+
+  return emptyCardMarkDocument('legacy', '', [
+    {
+      ...context,
+      message: `Unsupported CardMark 2.0 content type "${String(contentType)}". Expected "markdown", "html", "svg", or "mixed".`,
+    },
+  ]);
+}
+
 export function parseCardMarkDocument(
+  source: CardMarkValue,
+  context: { cardIndex?: number; field?: 'q' | 'a' } = {}
+): CardMarkDocument {
+  if (typeof source !== 'string') {
+    return parseCardMarkV2Object(source, context);
+  }
+  return parseCardMarkLegacyString(source, context);
+}
+
+function parseCardMarkLegacyString(
   source: string,
   context: { cardIndex?: number; field?: 'q' | 'a' } = {}
 ): CardMarkDocument {
@@ -623,6 +877,7 @@ export function parseCardMarkDocument(
   }
 
   return {
+    kind: 'legacy',
     source,
     blocks,
     sayDirectives: Array.from(sayDirectives.values()),
@@ -704,8 +959,45 @@ export function blocksToCardMark(blocks: CardMarkBlock[]): string {
     .join('\n\n');
 }
 
-export function extractCardTitleFromCardMark(q: string): string {
+function stripHtmlTagsForTitle(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractCardTitleFromCardMark(q: CardMarkValue): string {
   const doc = parseCardMarkDocument(q);
+  if (doc.kind === 'html' && doc.v2Content?.type === 'html') {
+    const plain = stripHtmlTagsForTitle(doc.v2Content.html);
+    return plain ? plain.slice(0, 72) : 'HTML Card';
+  }
+  if (doc.kind === 'svg' && doc.v2Content?.type === 'svg') {
+    const textMatches = Array.from(doc.v2Content.content.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/gi))
+      .map((m) => stripHtmlTagsForTitle(m[1] || ''))
+      .filter(Boolean);
+    if (textMatches.length > 0) return textMatches.join(' ').slice(0, 72);
+    return 'SVG Diagram';
+  }
+  if (doc.kind === 'mixed' && doc.v2Content?.type === 'mixed') {
+    for (let i = 0; i < doc.v2Content.blocks.length; i++) {
+      const blk = doc.v2Content.blocks[i];
+      if (blk.type === 'markdown') {
+        const title = extractCardTitleFromCardMark(blk.content);
+        if (title && title !== 'Untitled Card') return title;
+      } else if (blk.type === 'html') {
+        const plain = stripHtmlTagsForTitle(blk.html);
+        if (plain) return plain.slice(0, 72);
+      } else if (blk.type === 'svg') {
+        const title = extractCardTitleFromCardMark(blk);
+        if (title) return title;
+      }
+    }
+    return 'Mixed Card';
+  }
+
   for (const b of doc.blocks) {
     if (b.type === 'heading' || b.type === 'paragraph' || b.type === 'example' || b.type === 'quote') {
       const plain = b.inlines
@@ -725,7 +1017,7 @@ export function extractCardTitleFromCardMark(q: string): string {
       return b.alt || b.src;
     }
   }
-  return q.trim().slice(0, 72) || 'Untitled Card';
+  return typeof q === 'string' ? q.trim().slice(0, 72) || 'Untitled Card' : 'Untitled Card';
 }
 
 export function parseCardMarkBatchObject(
@@ -748,7 +1040,7 @@ export function parseCardMarkBatchObject(
 
     if (Array.isArray(obj.cards)) {
       rawCards = obj.cards;
-    } else if (typeof obj.q === 'string' || typeof obj.a === 'string') {
+    } else if (obj.q !== undefined || obj.a !== undefined) {
       // Also accept a single-card JSON object gracefully
       rawCards = [obj];
     } else {
@@ -775,21 +1067,26 @@ export function parseCardMarkBatchObject(
       return;
     }
 
-    const q = typeof rawCard.q === 'string' ? rawCard.q : '';
-    const a = typeof rawCard.a === 'string' ? rawCard.a : '';
+    const qIsString = typeof rawCard.q === 'string';
+    const qIsObject = rawCard.q !== null && typeof rawCard.q === 'object' && !Array.isArray(rawCard.q);
+    const aIsString = typeof rawCard.a === 'string';
+    const aIsObject = rawCard.a !== null && typeof rawCard.a === 'object' && !Array.isArray(rawCard.a);
 
-    if (typeof rawCard.q !== 'string' || !q.trim()) {
+    const q: CardMarkValue = qIsString ? rawCard.q : qIsObject ? rawCard.q : '';
+    const a: CardMarkValue = aIsString ? rawCard.a : aIsObject ? rawCard.a : '';
+
+    if ((!qIsString && !qIsObject) || (qIsString && !rawCard.q.trim())) {
       cardErrors.push({
         cardIndex: idx,
         field: 'q',
-        message: `Card #${idx + 1}: "q" (Front) must be a non-empty string.`,
+        message: `Card #${idx + 1}: "q" (Front) must be a non-empty string or a CardMark 2.0 content object.`,
       });
     }
-    if (typeof rawCard.a !== 'string') {
+    if (!aIsString && !aIsObject) {
       cardErrors.push({
         cardIndex: idx,
         field: 'a',
-        message: `Card #${idx + 1}: "a" (Back) must be a string.`,
+        message: `Card #${idx + 1}: "a" (Back) must be a string or a CardMark 2.0 content object.`,
       });
     }
 

@@ -33,12 +33,17 @@ import {
 } from 'lucide-react';
 import {
   CardMarkBlock,
+  CardMarkContentKind,
+  CardMarkContentObject,
   CardMarkInline,
+  CardMarkMixedBlock,
   CardMarkResolvedAudioAsset,
   CardMarkResolvedImageAsset,
+  CardMarkValue,
   blocksToCardMark,
   computeSayKey,
   inlineToCardMark,
+  isCardMarkContentObject,
   parseCardMarkDocument,
   renderCardMarkHtml,
   CARDMARK_MINIMAL_DARK_CSS,
@@ -48,8 +53,8 @@ import { useAppTheme } from '../context/ThemeContext';
 import type { PiperVoice } from '../../server/piper';
 
 export interface CardMarkEditorProps {
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   deck: string;
   tags: string[];
   noteId?: number;
@@ -62,7 +67,7 @@ export interface CardMarkEditorProps {
   isGeneratingAudio?: boolean;
   statusMessage?: string | null;
   statusError?: string | null;
-  onChange: (next: { q: string; a: string; deck: string; tags: string[] }) => void;
+  onChange: (next: { q: CardMarkValue; a: CardMarkValue; deck: string; tags: string[] }) => void;
   onPrevious?: () => void;
   onNext?: () => void;
   onGenerateAudio?: () => void;
@@ -285,17 +290,29 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
     );
   }, []);
 
-  const updateSideBlocks = useCallback(
-    (side: 'q' | 'a', nextBlocks: CardMarkBlock[]) => {
-      const nextText = blocksToCardMark(nextBlocks);
+  const updateSideValue = useCallback(
+    (side: 'q' | 'a', nextValue: CardMarkValue) => {
       onChange({
-        q: side === 'q' ? nextText : q,
-        a: side === 'a' ? nextText : a,
+        q: side === 'q' ? nextValue : q,
+        a: side === 'a' ? nextValue : a,
         deck,
         tags,
       });
     },
     [q, a, deck, tags, onChange]
+  );
+
+  const updateSideBlocks = useCallback(
+    (side: 'q' | 'a', nextBlocks: CardMarkBlock[]) => {
+      const nextText = blocksToCardMark(nextBlocks);
+      const currentVal = side === 'q' ? q : a;
+      const nextVal: CardMarkValue =
+        typeof currentVal !== 'string' && currentVal?.type === 'markdown'
+          ? { type: 'markdown', content: nextText }
+          : nextText;
+      updateSideValue(side, nextVal);
+    },
+    [q, a, updateSideValue]
   );
 
   const getBlockText = (block: CardMarkBlock): string => {
@@ -709,7 +726,72 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
     onChange({ q, a, deck, tags: tags.filter((t) => t !== tagToRemove) });
   };
 
+  const handleSwitchContentKind = (side: 'q' | 'a', targetKind: CardMarkContentKind) => {
+    const currentVal = side === 'q' ? q : a;
+    const currentDoc = side === 'q' ? qDoc : aDoc;
+    if (currentDoc.kind === targetKind) return;
+
+    const extractMarkdownText = (): string => {
+      if (typeof currentVal === 'string') return currentVal;
+      if (currentVal.type === 'markdown') return currentVal.content;
+      if (currentVal.type === 'html') return currentVal.html;
+      if (currentVal.type === 'svg') return currentVal.content;
+      if (currentVal.type === 'mixed') {
+        const mdBlock = currentVal.blocks.find((b) => b.type === 'markdown');
+        return mdBlock && mdBlock.type === 'markdown' ? mdBlock.content : '';
+      }
+      return '';
+    };
+
+    let nextVal: CardMarkValue;
+    if (targetKind === 'legacy') {
+      nextVal = extractMarkdownText() || 'Text here';
+    } else if (targetKind === 'markdown') {
+      nextVal = { type: 'markdown', content: extractMarkdownText() || '# Heading\n\nText here' };
+    } else if (targetKind === 'html') {
+      if (typeof currentVal !== 'string' && currentVal.type === 'mixed') {
+        const htmlBlk = currentVal.blocks.find((b) => b.type === 'html');
+        if (htmlBlk && htmlBlk.type === 'html') {
+          nextVal = { type: 'html', html: htmlBlk.html, css: htmlBlk.css || '' };
+          updateSideValue(side, nextVal);
+          return;
+        }
+      }
+      const txt = extractMarkdownText();
+      nextVal = {
+        type: 'html',
+        html: `<div class="cm-v2-card">\n  <h2>${txt ? txt.slice(0, 80).replace(/</g, '&lt;') : 'Title'}</h2>\n  <p>Content here</p>\n</div>`,
+        css: `.cm-v2-card {\n  padding: 24px;\n  border-radius: 16px;\n  background: #1e293b;\n  color: #f8fafc;\n}\n.cm-v2-card h2 {\n  margin: 0 0 8px 0;\n  color: #818cf8;\n}`,
+      };
+    } else if (targetKind === 'svg') {
+      nextVal = {
+        type: 'svg',
+        content: `<svg viewBox="0 0 400 180" xmlns="http://www.w3.org/2000/svg">\n  <rect x="10" y="10" width="380" height="160" rx="20" fill="#1e1b4b"/>\n  <circle cx="200" cy="75" r="35" fill="#6366f1"/>\n  <text x="200" y="140" text-anchor="middle" font-size="18" fill="#e0e7ff">SVG Diagram</text>\n</svg>`,
+      };
+    } else {
+      // mixed
+      const initialBlocks: CardMarkMixedBlock[] = [];
+      if (typeof currentVal === 'string') {
+        initialBlocks.push({ type: 'markdown', content: currentVal || '# Heading' });
+      } else if (currentVal.type === 'markdown') {
+        initialBlocks.push({ type: 'markdown', content: currentVal.content || '# Heading' });
+      } else if (currentVal.type === 'html') {
+        initialBlocks.push({ type: 'html', html: currentVal.html, css: currentVal.css });
+      } else if (currentVal.type === 'svg') {
+        initialBlocks.push({ type: 'svg', content: currentVal.content });
+      }
+      nextVal = { type: 'mixed', blocks: initialBlocks };
+    }
+    updateSideValue(side, nextVal);
+  };
+
   const renderSideBlocksEditor = (side: 'q' | 'a', title: string, blocks: CardMarkBlock[]) => {
+    const sideVal = side === 'q' ? q : a;
+    const sideDoc = side === 'q' ? qDoc : aDoc;
+    const sideKind = sideDoc.kind;
+    const rawEditorString =
+      typeof sideVal === 'string' ? sideVal : JSON.stringify(sideVal, null, 2);
+
     return (
       <div
         className={`rounded-xl border p-3.5 space-y-3 ${
@@ -717,7 +799,7 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
         }`}
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span
               className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
                 side === 'q'
@@ -730,41 +812,70 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
             <h3 className={`text-xs font-bold ${isDark ? 'text-zinc-200' : 'text-slate-800'}`}>
               {title}
             </h3>
-            <span className={`text-[11px] font-mono ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>
-              ({blocks.length} blocks)
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1 flex-wrap">
-            {[
-              { type: 'heading' as const, label: 'Heading', icon: HeadingIcon },
-              { type: 'paragraph' as const, label: 'Text', icon: Type },
-              { type: 'example' as const, label: 'Example', icon: MessageSquareQuote },
-              { type: 'quote' as const, label: 'Note', icon: Quote },
-              { type: 'list' as const, label: 'List', icon: ListIcon },
-              { type: 'table' as const, label: 'Table', icon: TableIcon },
-              { type: 'image' as const, label: 'Image', icon: ImageIcon },
-              { type: 'divider' as const, label: 'Line', icon: Minus },
-            ].map((btn) => {
-              const Icon = btn.icon;
-              return (
+            <div
+              className={`inline-flex rounded-md border p-0.5 text-[10px] font-semibold ${
+                isDark ? 'bg-zinc-950 border-zinc-800' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {(
+                [
+                  { id: 'legacy', label: '1.0' },
+                  { id: 'markdown', label: 'MD' },
+                  { id: 'html', label: 'HTML+CSS' },
+                  { id: 'svg', label: 'SVG' },
+                  { id: 'mixed', label: 'Mixed' },
+                ] as const
+              ).map((k) => (
                 <button
-                  key={btn.type}
+                  key={k.id}
                   type="button"
-                  onClick={() => handleAddBlock(side, blocks, btn.type)}
-                  className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
-                    isDark
-                      ? 'bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:bg-zinc-700 hover:text-white'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  onClick={() => handleSwitchContentKind(side, k.id)}
+                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                    sideKind === k.id
+                      ? 'bg-blue-600 text-white'
+                      : isDark
+                      ? 'text-zinc-400 hover:text-zinc-200'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Plus className="w-3 h-3 opacity-70" />
-                  <Icon className="w-3 h-3" />
-                  <span>{btn.label}</span>
+                  {k.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
+
+          {(sideKind === 'legacy' || sideKind === 'markdown') && (
+            <div className="flex items-center gap-1 flex-wrap">
+              {[
+                { type: 'heading' as const, label: 'Heading', icon: HeadingIcon },
+                { type: 'paragraph' as const, label: 'Text', icon: Type },
+                { type: 'example' as const, label: 'Example', icon: MessageSquareQuote },
+                { type: 'quote' as const, label: 'Note', icon: Quote },
+                { type: 'list' as const, label: 'List', icon: ListIcon },
+                { type: 'table' as const, label: 'Table', icon: TableIcon },
+                { type: 'image' as const, label: 'Image', icon: ImageIcon },
+                { type: 'divider' as const, label: 'Line', icon: Minus },
+              ].map((btn) => {
+                const Icon = btn.icon;
+                return (
+                  <button
+                    key={btn.type}
+                    type="button"
+                    onClick={() => handleAddBlock(side, blocks, btn.type)}
+                    className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:bg-zinc-700 hover:text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3 opacity-70" />
+                    <Icon className="w-3 h-3" />
+                    <span>{btn.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {showRawSource && (
@@ -775,15 +886,23 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
             <textarea
               rows={5}
               dir="auto"
-              value={side === 'q' ? q : a}
-              onChange={(e) =>
-                onChange({
-                  q: side === 'q' ? e.target.value : q,
-                  a: side === 'a' ? e.target.value : a,
-                  deck,
-                  tags,
-                })
-              }
+              value={rawEditorString}
+              onChange={(e) => {
+                const rawText = e.target.value;
+                const trimmed = rawText.trim();
+                if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+                  try {
+                    const parsed = JSON.parse(trimmed);
+                    if (isCardMarkContentObject(parsed)) {
+                      updateSideValue(side, parsed);
+                      return;
+                    }
+                  } catch {
+                    // Fall through to string if not valid JSON yet
+                  }
+                }
+                updateSideValue(side, rawText);
+              }}
               className={`w-full rounded-lg border p-2.5 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
                 isDark
                   ? 'bg-zinc-950 border-zinc-800 text-zinc-100'
@@ -793,7 +912,242 @@ export const CardMarkEditor: React.FC<CardMarkEditorProps> = ({
           </div>
         )}
 
-        {blocks.length === 0 ? (
+        {sideKind === 'html' && sideDoc.v2Content?.type === 'html' ? (
+          <div className="space-y-2.5">
+            <div className="space-y-1">
+              <label className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>
+                HTML
+              </label>
+              <textarea
+                rows={6}
+                dir="ltr"
+                value={sideDoc.v2Content.html}
+                onChange={(e) =>
+                  updateSideValue(side, {
+                    type: 'html',
+                    html: e.target.value,
+                    css: sideDoc.v2Content?.type === 'html' ? sideDoc.v2Content.css || '' : '',
+                  })
+                }
+                placeholder='<div class="cm-v2-card">...</div>'
+                className={`w-full rounded-lg border p-2.5 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                  isDark ? 'bg-zinc-950 border-zinc-800 text-zinc-100' : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>
+                CSS (Isolated / Scoped)
+              </label>
+              <textarea
+                rows={5}
+                dir="ltr"
+                value={sideDoc.v2Content.css || ''}
+                onChange={(e) =>
+                  updateSideValue(side, {
+                    type: 'html',
+                    html: sideDoc.v2Content?.type === 'html' ? sideDoc.v2Content.html : '',
+                    css: e.target.value,
+                  })
+                }
+                placeholder='.cm-v2-card { padding: 24px; border-radius: 16px; }'
+                className={`w-full rounded-lg border p-2.5 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                  isDark ? 'bg-zinc-950 border-zinc-800 text-zinc-100' : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+              />
+            </div>
+          </div>
+        ) : sideKind === 'svg' && sideDoc.v2Content?.type === 'svg' ? (
+          <div className="space-y-1.5">
+            <label className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>
+              SVG Markup (include viewBox for responsive scaling)
+            </label>
+            <textarea
+              rows={8}
+              dir="ltr"
+              value={sideDoc.v2Content.content}
+              onChange={(e) =>
+                updateSideValue(side, {
+                  type: 'svg',
+                  content: e.target.value,
+                })
+              }
+              placeholder='<svg viewBox="0 0 400 180" xmlns="http://www.w3.org/2000/svg">...</svg>'
+              className={`w-full rounded-lg border p-2.5 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                isDark ? 'bg-zinc-950 border-zinc-800 text-zinc-100' : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            />
+          </div>
+        ) : sideKind === 'mixed' && sideDoc.v2Content?.type === 'mixed' ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>Add block:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSideValue(side, {
+                    type: 'mixed',
+                    blocks: [...(sideDoc.v2Content?.type === 'mixed' ? sideDoc.v2Content.blocks : []), { type: 'markdown', content: '# Heading\n\nText' }],
+                  })
+                }
+                className={`px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                + Markdown
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSideValue(side, {
+                    type: 'mixed',
+                    blocks: [
+                      ...(sideDoc.v2Content?.type === 'mixed' ? sideDoc.v2Content.blocks : []),
+                      { type: 'html', html: '<div class="cm-box">HTML Block</div>', css: '.cm-box { padding: 16px; border-radius: 12px; background: #1e293b; }' },
+                    ],
+                  })
+                }
+                className={`px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                + HTML / CSS
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSideValue(side, {
+                    type: 'mixed',
+                    blocks: [
+                      ...(sideDoc.v2Content?.type === 'mixed' ? sideDoc.v2Content.blocks : []),
+                      { type: 'svg', content: '<svg viewBox="0 0 300 120" xmlns="http://www.w3.org/2000/svg"><circle cx="150" cy="60" r="35" fill="#6366f1"/></svg>' },
+                    ],
+                  })
+                }
+                className={`px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                + SVG
+              </button>
+            </div>
+
+            {sideDoc.v2Content.blocks.map((mBlk, mIdx) => {
+              const mixedBlocks = sideDoc.v2Content?.type === 'mixed' ? sideDoc.v2Content.blocks : [];
+              const updateMixedBlock = (nextBlk: CardMarkMixedBlock) => {
+                updateSideValue(side, {
+                  type: 'mixed',
+                  blocks: mixedBlocks.map((b, i) => (i === mIdx ? nextBlk : b)),
+                });
+              };
+              const moveMixedBlock = (dir: -1 | 1) => {
+                const target = mIdx + dir;
+                if (target < 0 || target >= mixedBlocks.length) return;
+                const copy = [...mixedBlocks];
+                const [moved] = copy.splice(mIdx, 1);
+                copy.splice(target, 0, moved);
+                updateSideValue(side, { type: 'mixed', blocks: copy });
+              };
+              const deleteMixedBlock = () => {
+                updateSideValue(side, {
+                  type: 'mixed',
+                  blocks: mixedBlocks.filter((_, i) => i !== mIdx),
+                });
+              };
+
+              return (
+                <div
+                  key={mIdx}
+                  className={`rounded-lg border p-2.5 space-y-2 ${
+                    isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+                      #{mIdx + 1} • {mBlk.type}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={mIdx === 0}
+                        onClick={() => moveMixedBlock(-1)}
+                        className="p-1 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer"
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={mIdx === mixedBlocks.length - 1}
+                        onClick={() => moveMixedBlock(1)}
+                        className="p-1 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer"
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={deleteMixedBlock}
+                        className="p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                        title="Delete block"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {mBlk.type === 'markdown' && (
+                    <textarea
+                      rows={4}
+                      dir="auto"
+                      value={mBlk.content}
+                      onChange={(e) => updateMixedBlock({ type: 'markdown', content: e.target.value })}
+                      className={`w-full rounded border p-2 text-xs font-mono ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                      }`}
+                    />
+                  )}
+                  {mBlk.type === 'html' && (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={4}
+                        dir="ltr"
+                        value={mBlk.html}
+                        onChange={(e) => updateMixedBlock({ type: 'html', html: e.target.value, css: mBlk.css })}
+                        placeholder="HTML..."
+                        className={`w-full rounded border p-2 text-xs font-mono ${
+                          isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      />
+                      <textarea
+                        rows={3}
+                        dir="ltr"
+                        value={mBlk.css || ''}
+                        onChange={(e) => updateMixedBlock({ type: 'html', html: mBlk.html, css: e.target.value })}
+                        placeholder="CSS..."
+                        className={`w-full rounded border p-2 text-xs font-mono ${
+                          isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                  )}
+                  {mBlk.type === 'svg' && (
+                    <textarea
+                      rows={5}
+                      dir="ltr"
+                      value={mBlk.content}
+                      onChange={(e) => updateMixedBlock({ type: 'svg', content: e.target.value })}
+                      placeholder="<svg viewBox=...>...</svg>"
+                      className={`w-full rounded border p-2 text-xs font-mono ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-slate-300 text-slate-900'
+                      }`}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : blocks.length === 0 ? (
           <div
             className={`text-xs py-6 text-center rounded-lg border border-dashed ${
               isDark ? 'border-zinc-800 text-zinc-500' : 'border-slate-200 text-slate-400'

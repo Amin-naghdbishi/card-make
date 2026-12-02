@@ -38,12 +38,15 @@ import {
   CardMarkManagedCard,
   CardMarkResolvedAudioAsset,
   CardMarkResolvedImageAsset,
+  CardMarkValue,
   SAMPLE_CARDMARK_JSON,
   blocksToCardMark,
   computeSayKey,
   extractCardTitleFromCardMark,
   inlineToCardMark,
+  isCardMarkContentObject,
   parseCardMarkDocument,
+  renderCardMarkHtml,
   sanitizeAudioFileName,
   serializeCardMarkBatchJson,
   serializeCardMarkStream,
@@ -892,7 +895,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   const serializeCardsPreservingFormat = useCallback(
     (
       defaultDeck: string,
-      cardsList: Array<{ q: string; a: string; tags: string[]; deck?: string }>
+      cardsList: Array<{ q: CardMarkValue; a: CardMarkValue; tags: string[]; deck?: string }>
     ) => {
       return usesPathStreamSyntax
         ? serializeCardMarkStream(defaultDeck, cardsList)
@@ -918,7 +921,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   };
 
   const handleEditorChange = useCallback(
-    (next: { q: string; a: string; deck: string; tags: string[] }) => {
+    (next: { q: CardMarkValue; a: CardMarkValue; deck: string; tags: string[] }) => {
       if (!selectedCard) return;
       const effectiveDeck = targetDeck || parsedBatch.deck || 'English::Vocabulary';
       const updatedCards = parsedBatch.cards.map((c) =>
@@ -1166,11 +1169,18 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
 
   const targetSideForInsert: 'q' | 'a' = sideView === 'q' ? 'q' : sideView === 'a' ? 'a' : activeField;
 
-  const updateCardField = (side: 'q' | 'a', nextVal: string) => {
+  const updateCardField = (side: 'q' | 'a', nextVal: CardMarkValue) => {
     if (!selectedCard) return;
+    const currentSideVal = side === 'q' ? selectedCard.q : selectedCard.a;
+    const resolvedNextVal: CardMarkValue =
+      typeof nextVal === 'string' &&
+      typeof currentSideVal !== 'string' &&
+      currentSideVal?.type === 'markdown'
+        ? { type: 'markdown', content: nextVal }
+        : nextVal;
     handleEditorChange({
-      q: side === 'q' ? nextVal : selectedCard.q,
-      a: side === 'a' ? nextVal : selectedCard.a,
+      q: side === 'q' ? resolvedNextVal : selectedCard.q,
+      a: side === 'a' ? resolvedNextVal : selectedCard.a,
       deck: selectedCard.deck || targetDeck,
       tags: selectedCard.tags,
     });
@@ -1279,7 +1289,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     const side = activeField;
     const el = side === 'q' ? qRawTextareaRef.current : aRawTextareaRef.current;
     if (!el) return;
-    const currentText = side === 'q' ? selectedCard.q : selectedCard.a;
+    const currentVal = side === 'q' ? selectedCard.q : selectedCard.a;
+    if (typeof currentVal !== 'string') return;
+    const currentText = currentVal;
     const start = el.selectionStart ?? currentText.length;
     const end = el.selectionEnd ?? currentText.length;
     const selected = currentText.slice(start, end) || fallbackText;
@@ -1681,6 +1693,35 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     const blocks = doc?.blocks || [];
     const blanks = doc?.blanks || [];
     const cardIsDark = cardThemeStyle === 'minimal-dark';
+
+    if (doc && (doc.kind === 'html' || doc.kind === 'svg' || doc.kind === 'mixed')) {
+      const renderedV2Html = renderCardMarkHtml(doc, {
+        mode: 'preview',
+        audioAssets: mergedAudioAssets,
+        imageAssets: mergedImageAssets,
+        interactiveBlanks: true,
+      });
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 font-bold uppercase tracking-wider">
+              CardMark 2.0 • {doc.kind.toUpperCase()}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRawEditMode(true)}
+              className="text-blue-400 hover:underline cursor-pointer font-medium"
+            >
+              Edit {doc.kind.toUpperCase()} Source
+            </button>
+          </div>
+          <div
+            className="cm-v2-preview-canvas"
+            dangerouslySetInnerHTML={{ __html: renderedV2Html }}
+          />
+        </div>
+      );
+    }
 
     const sharedEditableProps = {
       side,
@@ -2818,10 +2859,35 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         <textarea
                           ref={qRawTextareaRef}
                           dir="auto"
-                          value={selectedCard.q}
+                          value={
+                            typeof selectedCard.q === 'string'
+                              ? selectedCard.q
+                              : JSON.stringify(selectedCard.q, null, 2)
+                          }
                           onFocus={() => setActiveField('q')}
-                          onChange={(e) => updateCardField('q', e.target.value)}
-                          rows={Math.max(3, selectedCard.q.split('\n').length)}
+                          onChange={(e) => {
+                            const txt = e.target.value;
+                            const tr = txt.trim();
+                            if (tr.startsWith('{') && tr.endsWith('}')) {
+                              try {
+                                const parsed = JSON.parse(tr);
+                                if (isCardMarkContentObject(parsed)) {
+                                  updateCardField('q', parsed);
+                                  return;
+                                }
+                              } catch {
+                                // Ignore partial JSON while typing
+                              }
+                            }
+                            updateCardField('q', txt);
+                          }}
+                          rows={Math.max(
+                            3,
+                            (typeof selectedCard.q === 'string'
+                              ? selectedCard.q
+                              : JSON.stringify(selectedCard.q, null, 2)
+                            ).split('\n').length
+                          )}
                           placeholder="Question / Front CardMark..."
                           className="w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed"
                         />
@@ -2843,10 +2909,35 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                         <textarea
                           ref={aRawTextareaRef}
                           dir="auto"
-                          value={selectedCard.a}
+                          value={
+                            typeof selectedCard.a === 'string'
+                              ? selectedCard.a
+                              : JSON.stringify(selectedCard.a, null, 2)
+                          }
                           onFocus={() => setActiveField('a')}
-                          onChange={(e) => updateCardField('a', e.target.value)}
-                          rows={Math.max(5, selectedCard.a.split('\n').length)}
+                          onChange={(e) => {
+                            const txt = e.target.value;
+                            const tr = txt.trim();
+                            if (tr.startsWith('{') && tr.endsWith('}')) {
+                              try {
+                                const parsed = JSON.parse(tr);
+                                if (isCardMarkContentObject(parsed)) {
+                                  updateCardField('a', parsed);
+                                  return;
+                                }
+                              } catch {
+                                // Ignore partial JSON while typing
+                              }
+                            }
+                            updateCardField('a', txt);
+                          }}
+                          rows={Math.max(
+                            5,
+                            (typeof selectedCard.a === 'string'
+                              ? selectedCard.a
+                              : JSON.stringify(selectedCard.a, null, 2)
+                            ).split('\n').length
+                          )}
                           placeholder="Answer / Back CardMark..."
                           className="w-full bg-transparent outline-none resize-y text-sm font-mono leading-relaxed"
                         />

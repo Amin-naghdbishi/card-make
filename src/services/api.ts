@@ -21,6 +21,7 @@ import type {
   CardMarkPreviewItem,
   CardMarkResolvedAudioAsset,
   CardMarkResolvedImageAsset,
+  CardMarkValue,
 } from '../cardmark';
 
 export async function fetchConfig(): Promise<AppSettings> {
@@ -686,8 +687,8 @@ export async function synthesizeCardMarkTts(params: {
 
 export async function previewCardMark(params: {
   json?: string;
-  q?: string;
-  a?: string;
+  q?: CardMarkValue;
+  a?: CardMarkValue;
   deck?: string;
   tags?: string[];
   synthesizeAudio?: boolean;
@@ -723,7 +724,7 @@ export interface CardMarkImportResultItem {
 
 export async function importCardMarkBatch(params: {
   json?: string;
-  cards?: Array<{ q: string; a: string; tags?: string[]; deck?: string }>;
+  cards?: Array<{ q: CardMarkValue; a: CardMarkValue; tags?: string[]; deck?: string }>;
   deck?: string;
   skipDuplicates?: boolean;
   url?: string;
@@ -745,8 +746,8 @@ export async function importCardMarkBatch(params: {
 
 export async function updateCardMarkNote(params: {
   noteId: number;
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   deck?: string;
   tags?: string[];
   url?: string;

@@ -1,5 +1,41 @@
 export type CardMarkLang = string;
 
+export type CardMarkContentKind = 'legacy' | 'markdown' | 'html' | 'svg' | 'mixed';
+
+export interface CardMarkMarkdownContent {
+  type: 'markdown';
+  content: string;
+}
+
+export interface CardMarkHtmlContent {
+  type: 'html';
+  html: string;
+  css?: string;
+}
+
+export interface CardMarkSvgContent {
+  type: 'svg';
+  content: string;
+}
+
+export type CardMarkMixedBlock =
+  | CardMarkMarkdownContent
+  | CardMarkHtmlContent
+  | CardMarkSvgContent;
+
+export interface CardMarkMixedContent {
+  type: 'mixed';
+  blocks: CardMarkMixedBlock[];
+}
+
+export type CardMarkContentObject =
+  | CardMarkMarkdownContent
+  | CardMarkHtmlContent
+  | CardMarkSvgContent
+  | CardMarkMixedContent;
+
+export type CardMarkValue = string | CardMarkContentObject;
+
 export interface CardMarkInlineText {
   type: 'text';
   text: string;
@@ -159,8 +195,11 @@ export interface CardMarkParseError {
 }
 
 export interface CardMarkDocument {
-  source: string;
+  kind: CardMarkContentKind;
+  source: CardMarkValue;
   blocks: CardMarkBlock[];
+  v2Content?: CardMarkContentObject;
+  v2MixedBlockDocs?: Array<CardMarkDocument | null>;
   sayDirectives: CardMarkSayDirective[];
   images: CardMarkImageRef[];
   existingAudios: CardMarkAudioRef[];
@@ -169,8 +208,8 @@ export interface CardMarkDocument {
 }
 
 export interface CardMarkCardInput {
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   tags?: string[];
   deck?: string;
 }
@@ -179,8 +218,8 @@ export interface CardMarkParsedCard {
   index: number;
   deck?: string;
   tags: string[];
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   qDoc: CardMarkDocument;
   aDoc: CardMarkDocument;
   sayDirectives: CardMarkSayDirective[];
@@ -223,8 +262,8 @@ export interface CardMarkPreviewItem {
   index: number;
   deck: string;
   tags: string[];
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   cardKey: string;
   frontHtml: string;
   backHtml: string;
@@ -241,8 +280,8 @@ export interface CardMarkManagedCard {
   index: number;
   deck: string;
   tags: string[];
-  q: string;
-  a: string;
+  q: CardMarkValue;
+  a: CardMarkValue;
   cardKey: string;
   status: 'idle' | 'processing' | 'created' | 'duplicate' | 'error' | 'edited';
   noteId?: number;

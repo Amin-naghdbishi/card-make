@@ -7,7 +7,7 @@ const execPromise = promisify(exec);
 export interface PiperVoice {
   id: string;
   name: string;
-  accent: 'american' | 'british' | 'other';
+  accent: 'american' | 'british' | 'arabic' | 'other';
   defaultModel: string;
 }
 
@@ -29,6 +29,18 @@ export const PIPER_VOICES: PiperVoice[] = [
     name: 'British English (Cori High)',
     accent: 'british',
     defaultModel: 'en_GB-cori-high',
+  },
+  {
+    id: 'ar_JO-SA_dii-high',
+    name: 'Arabic (SA Dii High)',
+    accent: 'arabic',
+    defaultModel: 'ar_JO-SA_dii-high',
+  },
+  {
+    id: 'ar_JO-SA_miro_V2-high',
+    name: 'Arabic (SA Miro V2 High)',
+    accent: 'arabic',
+    defaultModel: 'ar_JO-SA_miro_V2-high',
   },
 ];
 

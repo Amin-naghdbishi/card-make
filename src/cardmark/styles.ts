@@ -452,6 +452,37 @@ a.replay-button svg {
 .cm-back-question {
   opacity: 0.92 !important;
 }
+
+/* CardMark 2.0 HTML / SVG / Mixed containers */
+.cm-v2-side {
+  width: 100% !important;
+}
+
+.cm-v2-html-block {
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+
+.cm-v2-svg-block {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 4px 0;
+}
+
+.cm-v2-svg-block svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.cm-v2-md-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 `;
 
 export const CARDMARK_INTERACTIVE_SCRIPT = `<script>

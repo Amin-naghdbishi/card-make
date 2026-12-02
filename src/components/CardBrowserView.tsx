@@ -13,6 +13,11 @@ import {
 } from '../services/api';
 import { UnifiedCardEditor } from './UnifiedCardEditor';
 import { CardMarkEditor } from './CardMarkEditor';
+import {
+  CardMarkValue,
+  extractCardTitleFromCardMark,
+  parseStoredAnkiCardMarkValue,
+} from '../cardmark';
 import { useAppTheme } from '../context/ThemeContext';
 import { useTranslation } from '../i18n';
 import { resolveThemeFromNoteType } from '../themes';
@@ -65,8 +70,8 @@ export const CardBrowserView: React.FC<CardBrowserViewProps> = ({ settings }) =>
   const [editingCard, setEditingCard] = useState<CardData | null>(null);
   const [originalCardJson, setOriginalCardJson] = useState<string>('');
   const [editingCardMark, setEditingCardMark] = useState<{
-    q: string;
-    a: string;
+    q: CardMarkValue;
+    a: CardMarkValue;
     deck: string;
     tags: string[];
   } | null>(null);
@@ -198,8 +203,8 @@ export const CardBrowserView: React.FC<CardBrowserViewProps> = ({ settings }) =>
             setOriginalCardJson(JSON.stringify(firstCardData));
             if (firstIsCardMark) {
               const cmState = {
-                q: firstNote.cardMarkQ ?? firstNote.fields?.CardMarkQ ?? '',
-                a: firstNote.cardMarkA ?? firstNote.fields?.CardMarkA ?? '',
+                q: parseStoredAnkiCardMarkValue(firstNote.cardMarkQ ?? firstNote.fields?.CardMarkQ ?? ''),
+                a: parseStoredAnkiCardMarkValue(firstNote.cardMarkA ?? firstNote.fields?.CardMarkA ?? ''),
                 deck: firstNote.deckName || settings.anki.defaultDeck || 'Default',
                 tags: Array.isArray(firstNote.tags) ? [...firstNote.tags] : [],
               };
@@ -293,8 +298,8 @@ export const CardBrowserView: React.FC<CardBrowserViewProps> = ({ settings }) =>
         setOriginalCardJson(JSON.stringify(cardCopy));
         if (targetIsCardMark) {
           const cmState = {
-            q: target.cardMarkQ ?? target.fields?.CardMarkQ ?? '',
-            a: target.cardMarkA ?? target.fields?.CardMarkA ?? '',
+            q: parseStoredAnkiCardMarkValue(target.cardMarkQ ?? target.fields?.CardMarkQ ?? ''),
+            a: parseStoredAnkiCardMarkValue(target.cardMarkA ?? target.fields?.CardMarkA ?? ''),
             deck: target.deckName || settings.anki.defaultDeck || 'Default',
             tags: Array.isArray(target.tags) ? [...target.tags] : [],
           };
@@ -410,10 +415,15 @@ export const CardBrowserView: React.FC<CardBrowserViewProps> = ({ settings }) =>
           setSaveSuccessMsg(`✓ CardMark Note #${selectedNote.noteId} saved!`);
 
           const firstWord =
-            editingCardMark.q
-              .split(/\r?\n/)
-              .map((l) => l.replace(/[#>*_`\[\]]+/g, '').trim())
-              .find(Boolean) || selectedNote.word;
+            extractCardTitleFromCardMark(editingCardMark.q) || selectedNote.word;
+          const serializedQ =
+            typeof editingCardMark.q === 'string'
+              ? editingCardMark.q
+              : JSON.stringify(editingCardMark.q);
+          const serializedA =
+            typeof editingCardMark.a === 'string'
+              ? editingCardMark.a
+              : JSON.stringify(editingCardMark.a);
 
           setNotes((prevNotes) =>
             prevNotes.map((n, idx) =>
@@ -423,12 +433,12 @@ export const CardBrowserView: React.FC<CardBrowserViewProps> = ({ settings }) =>
                     word: firstWord,
                     deckName: editingCardMark.deck || n.deckName,
                     tags: editingCardMark.tags,
-                    cardMarkQ: editingCardMark.q,
-                    cardMarkA: editingCardMark.a,
+                    cardMarkQ: serializedQ,
+                    cardMarkA: serializedA,
                     fields: {
                       ...(n.fields || {}),
-                      CardMarkQ: editingCardMark.q,
-                      CardMarkA: editingCardMark.a,
+                      CardMarkQ: serializedQ,
+                      CardMarkA: serializedA,
                     },
                   }
                 : n
