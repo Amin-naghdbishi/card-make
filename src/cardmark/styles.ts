@@ -280,7 +280,7 @@ a.replay-button {
   border: 1px solid rgba(96, 165, 250, 0.35) !important;
   color: #93C5FD !important;
   border-radius: 9999px !important;
-  padding: 3px 8px !important;
+  padding: 3px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   cursor: pointer !important;
@@ -303,8 +303,8 @@ a.replay-button:hover {
 
 .replay-button svg,
 a.replay-button svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 12px !important;
+  height: 12px !important;
   fill: currentColor !important;
 }
 

@@ -211,7 +211,7 @@ export function renderThemeHtml(
   if (options?.isPreview) {
     const makePreviewBtn = (target: string, label: string, b64?: string) => {
       if (!b64) return '';
-      return `<button type="button" class="comic-audio-btn minimal-speaker-btn preview-play-btn" data-audio-target="${target}" title="Play ${label}"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`;
+      return `<button type="button" class="comic-audio-btn minimal-speaker-btn preview-play-btn" data-audio-target="${target}" title="Play ${label}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`;
     };
 
     wordAudioUsNormal = makePreviewBtn('word_us_normal', '🇺🇸 Normal', data.wordAudioUsNormalBase64 || data.wordAudioBase64);

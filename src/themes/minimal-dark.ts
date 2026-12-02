@@ -458,7 +458,7 @@ a.replay-button,
   border: none !important;
   color: #8E929B !important;
   font-weight: 600 !important;
-  padding: 6px !important;
+  padding: 3px !important;
   cursor: pointer !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -479,8 +479,8 @@ a.replay-button:hover,
 
 .replay-button svg,
 a.replay-button svg {
-  width: 20px !important;
-  height: 20px !important;
+  width: 14px !important;
+  height: 14px !important;
   fill: #8E929B !important;
   transition: fill 0.15s !important;
 }

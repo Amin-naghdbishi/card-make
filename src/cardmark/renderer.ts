@@ -41,18 +41,17 @@ function renderInlinesHtml(inlines: CardMarkInline[], options: RenderCardMarkOpt
         case 'code':
           return `<code class="cm-code">${escapeHtml(node.text)}</code>`;
         case 'say': {
-          const textHtml = `<span class="cm-say-text">${escapeHtml(node.text)}</span>`;
           if (options.mode === 'anki') {
             const asset = options.audioAssets?.[node.key];
-            const soundTag = asset?.fileName ? ` [sound:${escapeHtml(asset.fileName)}]` : '';
-            return `<span class="cm-say-inline">${textHtml}${soundTag}</span>`;
+            const soundTag = asset?.fileName ? `[sound:${escapeHtml(asset.fileName)}]` : '';
+            return soundTag ? `<span class="cm-say-inline">${soundTag}</span>` : '';
           } else {
             const asset = options.audioAssets?.[node.key];
             const hasAudio = Boolean(asset?.base64);
             const title = hasAudio
               ? `Play (${node.voice} • ${node.speed}x)`
               : `Synthesize & play (${node.voice} • ${node.speed}x)`;
-            return `<span class="cm-say-inline">${textHtml}<button type="button" class="cm-audio-btn" data-cm-audio-key="${escapeHtml(
+            return `<span class="cm-say-inline"><button type="button" class="cm-audio-btn" data-cm-audio-key="${escapeHtml(
               node.key
             )}" data-cm-say-text="${escapeHtml(node.text)}" data-cm-say-voice="${escapeHtml(
               node.voice
