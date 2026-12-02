@@ -961,6 +961,203 @@ macOS:   ~/Library/Application Support/Anki2/<User>/backups/`}
         </div>
       ),
     },
+    {
+      id: 24,
+      slug: 'cardmark-guide',
+      titleEn: '24. CardMark Authoring Language',
+      titleFa: '۲۴. راهنمای جامع زبان CardMark',
+      icon: 'code',
+      contentEn: (
+        <div className="space-y-5 text-left" dir="ltr">
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
+              Chapter 24: CardMark — Flashcard Authoring Language
+            </h2>
+            <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+              <strong>CardMark</strong> is a dedicated, readable authoring language for creating interactive flashcards across languages, sciences, and study topics. Write cards naturally and let the app compile them into rich Anki cards with audio, blanks, tables, and hierarchical decks.
+            </p>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">1. Card Structure (q & a)</h3>
+            <p className="text-zinc-700 dark:text-zinc-300">
+              Every card consists of <code>q</code> (Question / Front) and <code>a</code> (Answer / Back). Keep each card focused on a single concept.
+            </p>
+            <pre className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] overflow-x-auto">{`{\n  "q": "What does **Abandon** mean?",\n  "a": "ترک کردن، رها کردن"\n}`}</pre>
+          </div>
+
+          <div className="p-3.5 border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-blue-700 dark:text-blue-300">2. Hierarchical Decks & Subdecks (@path)</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  copyToClipboard(
+                    `@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**",\n  "a": "ترک کردن، رها کردن"\n}\n\n@path "School::Physics::Mechanics"\n\n{\n  "q": "قانون دوم نیوتون چیست؟",\n  "a": "F = ma"\n}`,
+                    'cm-path-en'
+                  )
+                }
+                className="px-2 py-0.5 border border-blue-300 dark:border-blue-700 text-[10px] flex items-center gap-1 cursor-pointer"
+              >
+                {copiedCode === 'cm-path-en' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode === 'cm-path-en' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <p className="text-zinc-700 dark:text-zinc-300">
+              Use <code>@path "Deck::Subdeck::Subdeck"</code> to route subsequent cards into nested Anki subdecks. The active path persists until a new <code>@path</code> directive appears, and is never shown inside card text.
+            </p>
+            <pre className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] overflow-x-auto">{`@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**",\n  "a": "ترک کردن، رها کردن"\n}\n\n@path "School::Physics::Mechanics"\n\n{\n  "q": "What is Newton's 2nd Law?",\n  "a": "F = ma"\n}`}</pre>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">3. Formatting & Block Syntax</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Bold:</strong> **word**</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Italic:</strong> *word*</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Headings:</strong> # H1 / ## H2 / ### H3</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Lists:</strong> - item / 1. item</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Example:</strong> &gt; Example sentence</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Highlight Note:</strong> &gt;&gt;&gt; Important note</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Divider:</strong> ---</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Code:</strong> `print(2 + 3)`</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Table:</strong> | Col | + |---|---|</div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>Image:</strong> ![Caption](image.png)</div>
+            </div>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">4. Audio, Piper TTS & Interactive Cloze Blanks</h3>
+            <ul className="list-disc list-inside space-y-1 text-zinc-700 dark:text-zinc-300">
+              <li><strong>Existing audio:</strong> <code>@[apple.mp3]</code></li>
+              <li><strong>Piper TTS:</strong> <code>[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]</code></li>
+              <li><strong>Partial sentence TTS:</strong> <code>Repeat: [[say voice=en_US-lessac-medium lang=en-US speed=0.9]]How are you?[[/say]]</code></li>
+              <li><strong>Cloze blank:</strong> <code>{'{{Paris}}'}</code>, multiple accepted: <code>{'{{small|little}}'}</code>, ordered: <code>{'{{1:Sun}}'}</code></li>
+            </ul>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">5. Complete Multi-Deck Example</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  copyToClipboard(
+                    `@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**\\n\\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]",\n  "a": "# Meaning\\n\\nترک کردن، رها کردن\\n\\n## Example\\n\\n> He abandoned his old house."\n}\n\n@path "English::Grammar::Tenses"\n\n{\n  "q": "I {{have}} finished my homework.",\n  "a": "have"\n}`,
+                    'cm-full-en'
+                  )
+                }
+                className="px-2 py-0.5 border border-zinc-300 dark:border-zinc-700 text-[10px] flex items-center gap-1 cursor-pointer"
+              >
+                {copiedCode === 'cm-full-en' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode === 'cm-full-en' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <pre className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] overflow-x-auto">{`@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**\\n\\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]",\n  "a": "# Meaning\\n\\nترک کردن، رها کردن\\n\\n## Example\\n\\n> He abandoned his old house."\n}\n\n@path "English::Grammar::Tenses"\n\n{\n  "q": "I {{have}} finished my homework.",\n  "a": "have"\n}`}</pre>
+          </div>
+        </div>
+      ),
+      contentFa: (
+        <div className="space-y-5 text-right" dir="rtl">
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
+              فصل ۲۴: راهنمای جامع زبان نشانه‌گذاری CardMark
+            </h2>
+            <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+              <strong>CardMark</strong> یک زبان نشانه‌گذاری ساده و اختصاصی برای ساخت فلش‌کارت‌های آموزشی (زبان، واژگان، دستور زبان، ریاضی، فیزیک، شیمی، زیست‌شناسی و...) است. نویسنده محتوا را مانند متن معمولی می‌نویسد و برنامه آن را به کارت‌های تعاملی آنکی تبدیل می‌کند.
+            </p>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">۱. ساختار اصلی کارت (q و a)</h3>
+            <p className="text-zinc-700 dark:text-zinc-300">
+              هر کارت شامل <code>q</code> (روی کارت / سؤال) و <code>a</code> (پشت کارت / پاسخ) است. هر کارت باید فقط یک مفهوم مشخص را آموزش دهد.
+            </p>
+            <pre dir="ltr" className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] text-left overflow-x-auto">{`{\n  "q": "What does **Abandon** mean?",\n  "a": "ترک کردن، رها کردن"\n}`}</pre>
+          </div>
+
+          <div className="p-3.5 border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-blue-700 dark:text-blue-300">۲. تعیین دک و زیر‌دسته‌ها با @path</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  copyToClipboard(
+                    `@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**",\n  "a": "ترک کردن، رها کردن"\n}\n\n@path "School::Physics::Mechanics"\n\n{\n  "q": "قانون دوم نیوتون چیست؟",\n  "a": "رابطه نیرو، جرم و شتاب: F = ma"\n}`,
+                    'cm-path-fa'
+                  )
+                }
+                className="px-2 py-0.5 border border-blue-300 dark:border-blue-700 text-[10px] flex items-center gap-1 cursor-pointer"
+              >
+                {copiedCode === 'cm-path-fa' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode === 'cm-path-fa' ? 'کپی شد' : 'کپی نمونه'}</span>
+              </button>
+            </div>
+            <p className="text-zinc-700 dark:text-zinc-300">
+              با دستور <code dir="ltr">@path "Deck::Subdeck::Subdeck"</code> مسیر سلسله‌مراتبی ذخیره کارت‌ها را مشخص کنید. این مسیر تا دریافت <code>@path</code> بعدی فعال می‌ماند، جزو محتوای کارت نیست و اگر مشخص نشود از دک پیش‌فرض استفاده می‌شود.
+            </p>
+            <pre dir="ltr" className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] text-left overflow-x-auto">{`@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**",\n  "a": "ترک کردن، رها کردن"\n}\n\n@path "English::Vocabulary::Adjectives"\n\n{\n  "q": "**Brave**",\n  "a": "شجاع"\n}`}</pre>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">۳. نشانه‌گذاری متن، بلوک‌ها، جدول و تصویر</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>متن پررنگ:</strong> <code dir="ltr">**متن مهم**</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>متن ایتالیک:</strong> <code dir="ltr">*متن مورب*</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>عنوان‌ها:</strong> <code dir="ltr"># عنوان</code>، <code dir="ltr">## زیرعنوان</code>، <code dir="ltr">### کوچک</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>فهرست‌ها:</strong> <code dir="ltr">- مورد</code> یا <code dir="ltr">1. مورد</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>مثال:</strong> <code dir="ltr">&gt; جمله نمونه</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>نکته برجسته:</strong> <code dir="ltr">&gt;&gt;&gt; نکته مهم</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>جداکننده:</strong> <code dir="ltr">---</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>کد کوتاه:</strong> <code dir="ltr">`print(2 + 3)`</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>جدول Markdown:</strong> <code dir="ltr">| ستون | + |---|---|</code></div>
+              <div className="p-2 border border-zinc-200 dark:border-zinc-800"><strong>تصویر واقعی:</strong> <code dir="ltr">![توضیح](image.png)</code></div>
+            </div>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2 text-xs">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">۴. فایل صوتی، Piper TTS و جای خالی تعاملی</h3>
+            <ul className="list-disc list-inside space-y-1.5 text-zinc-700 dark:text-zinc-300">
+              <li><strong>فایل صوتی آماده:</strong> <code dir="ltr">@[apple.mp3]</code> (فایل باید از قبل موجود باشد)</li>
+              <li><strong>تولید صوت با Piper TTS:</strong> <code dir="ltr">[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]</code></li>
+              <li><strong>تولید صوت برای بخشی از جمله:</strong> <code dir="ltr">Repeat: [[say voice=en_US-lessac-medium lang=en-US speed=0.9]]How are you?[[/say]]</code></li>
+              <li><strong>جای خالی تک‌پاسخه:</strong> <code dir="ltr">{'{{Paris}}'}</code></li>
+              <li><strong>چند پاسخ پذیرفته‌شده:</strong> <code dir="ltr">{'{{small|little}}'}</code></li>
+              <li><strong>جای خالی شماره‌دار:</strong> <code dir="ltr">{'{{1:Sun}}'}</code> و <code dir="ltr">{'{{2:East}}'}</code></li>
+            </ul>
+          </div>
+
+          <div className="p-3.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">۵. نمونه کامل چندکارته با @path</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  copyToClipboard(
+                    `@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**\\n\\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]",\n  "a": "# Meaning\\n\\nترک کردن، رها کردن\\n\\n## Example\\n\\n> He abandoned his old house.\\n\\nاو خانه قدیمی خود را رها کرد."\n}\n\n@path "English::Grammar::Tenses"\n\n{\n  "q": "Complete the sentence:\\n\\nI {{have}} finished my homework.",\n  "a": "have"\n}\n\n@path "School::Biology::Cell"\n\n{\n  "q": "میتوکندری چیست؟",\n  "a": "![ساختار میتوکندری](mitochondria.png)\\n\\nاندامکی که نقش مهمی در تولید انرژی سلول دارد."\n}`,
+                    'cm-full-fa'
+                  )
+                }
+                className="px-2 py-0.5 border border-zinc-300 dark:border-zinc-700 text-[10px] flex items-center gap-1 cursor-pointer"
+              >
+                {copiedCode === 'cm-full-fa' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode === 'cm-full-fa' ? 'کپی شد' : 'کپی فایل نمونه'}</span>
+              </button>
+            </div>
+            <pre dir="ltr" className="p-2.5 bg-zinc-900 text-zinc-100 font-mono text-[11px] text-left overflow-x-auto">{`@path "English::Vocabulary::Verbs"\n\n{\n  "q": "**Abandon**\\n\\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]",\n  "a": "# Meaning\\n\\nترک کردن، رها کردن\\n\\n## Example\\n\\n> He abandoned his old house."\n}\n\n@path "English::Grammar::Tenses"\n\n{\n  "q": "I {{have}} finished my homework.",\n  "a": "have"\n}`}</pre>
+          </div>
+
+          <div className="p-3.5 border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-1.5 text-xs">
+            <h3 className="font-bold text-sm text-emerald-700 dark:text-emerald-300">۶. اصول تولید محتوا و چک‌لیست اعتبارسنجی</h3>
+            <ul className="list-disc list-inside space-y-1 text-zinc-700 dark:text-zinc-300">
+              <li>تمام کارت‌ها دارای <code>q</code> و <code>a</code> معتبر باشند و هر کارت فقط یک مفهوم را بسنجد.</li>
+              <li>مسیرهای <code dir="ltr">@path "..."</code> غیرخالی و داخل نقل‌قول دوتایی باشند و بین سطوح از <code dir="ltr">::</code> استفاده شود.</li>
+              <li>تمام محدوده‌های <code dir="ltr">[[say]]</code> دارای پایان <code dir="ltr">[[/say]]</code> و فایل‌های صوتی/تصویری واقعی باشند (بدون نام فایل ساختگی).</li>
+              <li>نشانه‌های صوتی و جای خالی در حالت پیش‌نمایش به‌صورت کنترل‌های واقعی نمایش داده شوند، نه متن خام.</li>
+            </ul>
+          </div>
+        </div>
+      ),
+    },
   ], []);
 
   const filteredChapters = useMemo(() => {
@@ -1049,7 +1246,7 @@ macOS:   ~/Library/Application Support/Anki2/<User>/backups/`}
         {/* Sidebar: Table of Contents */}
         <aside className="w-72 shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 overflow-y-auto p-3 space-y-1 select-none">
           <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 px-2 py-1">
-            {isFa ? 'فهرست فصول (۲۳ فصل)' : 'Table of Contents (23 Chapters)'}
+            {isFa ? `فهرست فصول (${chapters.length} فصل)` : `Table of Contents (${chapters.length} Chapters)`}
           </div>
           {filteredChapters.map((ch) => {
             const isActive = ch.id === activeChapterId;

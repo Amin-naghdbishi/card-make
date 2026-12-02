@@ -43,6 +43,7 @@ import {
   parseCardMarkDocument,
   sanitizeAudioFileName,
   serializeCardMarkBatchJson,
+  serializeCardMarkStream,
   validateAndParseCardMarkJson,
 } from '../cardmark';
 import {
@@ -289,10 +290,24 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     }
   };
 
+  const usesPathStreamSyntax = /^\s*@path\b/m.test(rawJson);
+
+  const serializeCardsPreservingFormat = useCallback(
+    (
+      defaultDeck: string,
+      cardsList: Array<{ q: string; a: string; tags: string[]; deck?: string }>
+    ) => {
+      return usesPathStreamSyntax
+        ? serializeCardMarkStream(defaultDeck, cardsList)
+        : serializeCardMarkBatchJson(defaultDeck, cardsList);
+    },
+    [usesPathStreamSyntax]
+  );
+
   const handleDeckChange = (nextDeck: string) => {
     setTargetDeck(nextDeck);
     if (parsedBatch.cards.length > 0) {
-      const updated = serializeCardMarkBatchJson(
+      const updated = serializeCardsPreservingFormat(
         nextDeck,
         parsedBatch.cards.map((c) => ({
           q: c.q,
@@ -324,7 +339,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
               deck: c.deck !== effectiveDeck ? c.deck : undefined,
             }
       );
-      setRawJson(serializeCardMarkBatchJson(effectiveDeck, updatedCards));
+      setRawJson(serializeCardsPreservingFormat(effectiveDeck, updatedCards));
       setManagedMeta((prev) => {
         const cur = prev[selectedCard.index];
         if (!cur) return prev;
@@ -337,7 +352,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
         };
       });
     },
-    [selectedCard, parsedBatch.cards, parsedBatch.deck, targetDeck]
+    [selectedCard, parsedBatch.cards, parsedBatch.deck, targetDeck, serializeCardsPreservingFormat]
   );
 
   const handleAddCard = () => {
@@ -355,7 +370,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
         tags: ['cardmark'],
       },
     ];
-    setRawJson(serializeCardMarkBatchJson(effectiveDeck, nextCards));
+    setRawJson(serializeCardsPreservingFormat(effectiveDeck, nextCards));
     setSelectedIndex(nextCards.length - 1);
   };
 
@@ -1737,7 +1752,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
           <input
             ref={jsonFileInputRef}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.cardmark,.txt,application/json,text/plain"
             className="hidden"
             onChange={handleLoadJsonFile}
           />
@@ -1788,7 +1803,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             spellCheck={false}
             value={rawJson}
             onChange={(e) => handleRawJsonChange(e.target.value)}
-            placeholder='{"deck": "English::Vocabulary", "cards": [...]}'
+            placeholder={'@path "English::Vocabulary::Verbs"\n{\n  "q": "**Abandon**",\n  "a": "ترک کردن، رها کردن"\n}'}
             className={`w-full px-2.5 py-2 border bg-transparent text-[11.5px] font-mono leading-relaxed rounded-none focus:outline-none transition-colors text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 ${
               rawJson.trim().length > 0 && !parsedBatch.valid
                 ? 'border-rose-500/70 focus:border-rose-500'

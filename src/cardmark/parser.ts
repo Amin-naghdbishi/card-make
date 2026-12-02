@@ -859,6 +859,264 @@ export function parseCardMarkBatchObject(
   };
 }
 
+function scanBalancedJsonContainer(
+  input: string,
+  startPos: number,
+  openChar: '{' | '[',
+  closeChar: '}' | ']'
+): { endPos: number; closed: boolean } {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startPos; i < input.length; i++) {
+    const ch = input[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openChar) {
+      depth++;
+    } else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) {
+        return { endPos: i, closed: true };
+      }
+    }
+  }
+  return { endPos: input.length - 1, closed: false };
+}
+
+function parseCardMarkStream(
+  rawInput: string,
+  defaultDeck: string
+): CardMarkBatchParseResult | null {
+  const errors: CardMarkParseError[] = [];
+  const collectedCards: any[] = [];
+  let activeDeck = defaultDeck;
+  let firstExplicitDeck: string | null = null;
+  let sawDirectiveOrCard = false;
+
+  let pos = 0;
+  let line = 1;
+
+  const advanceLineCount = (from: number, to: number) => {
+    for (let k = from; k < to; k++) {
+      if (rawInput[k] === '\n') line++;
+    }
+  };
+
+  while (pos < rawInput.length) {
+    const ch = rawInput[pos];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === ',') {
+      if (ch === '\n') line++;
+      pos++;
+      continue;
+    }
+
+    // Check @path "Deck::Subdeck" directive
+    if (rawInput.startsWith('@path', pos) && (pos + 5 >= rawInput.length || /[\s"']/.test(rawInput[pos + 5]))) {
+      sawDirectiveOrCard = true;
+      const lineEndIdx = rawInput.indexOf('\n', pos);
+      const endOfLine = lineEndIdx === -1 ? rawInput.length : lineEndIdx;
+      const rawLine = rawInput.slice(pos, endOfLine).trim();
+      const arg = rawLine.slice(5).trim();
+
+      if (!arg) {
+        errors.push({
+          field: 'deck',
+          line,
+          message: `Line ${line}: @path cannot be empty. Use @path "Deck::Subdeck".`,
+        });
+      } else if (!arg.startsWith('"') || !arg.endsWith('"') || arg.length < 2) {
+        errors.push({
+          field: 'deck',
+          line,
+          message: `Line ${line}: @path must be enclosed in double quotes, e.g. @path "English::Vocabulary::Verbs".`,
+        });
+      } else {
+        const inner = arg.slice(1, -1).trim();
+        if (!inner) {
+          errors.push({
+            field: 'deck',
+            line,
+            message: `Line ${line}: @path cannot be empty.`,
+          });
+        } else {
+          const segments = inner.split('::').map((s) => s.trim());
+          if (segments.some((s) => !s)) {
+            errors.push({
+              field: 'deck',
+              line,
+              message: `Line ${line}: Invalid @path "${inner}". Subdeck names separated by "::" cannot be empty.`,
+            });
+          } else {
+            const normalizedPath = segments.join('::');
+            activeDeck = normalizedPath;
+            if (!firstExplicitDeck) firstExplicitDeck = normalizedPath;
+          }
+        }
+      }
+
+      pos = endOfLine === rawInput.length ? endOfLine : endOfLine + 1;
+      if (endOfLine !== rawInput.length) line++;
+      continue;
+    }
+
+    if (ch === '{') {
+      sawDirectiveOrCard = true;
+      const startLine = line;
+      const { endPos, closed } = scanBalancedJsonContainer(rawInput, pos, '{', '}');
+      if (!closed) {
+        errors.push({
+          field: 'json',
+          line: startLine,
+          message: `Line ${startLine}: Unclosed JSON card object "{".`,
+        });
+        break;
+      }
+
+      const slice = rawInput.slice(pos, endPos + 1);
+      try {
+        const obj = JSON.parse(slice);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          if (Array.isArray(obj.cards)) {
+            const batchDeck =
+              typeof obj.deck === 'string' && obj.deck.trim() ? obj.deck.trim() : activeDeck;
+            activeDeck = batchDeck;
+            if (!firstExplicitDeck) firstExplicitDeck = batchDeck;
+            for (const c of obj.cards) {
+              if (c && typeof c === 'object') {
+                collectedCards.push({
+                  ...c,
+                  deck: typeof c.deck === 'string' && c.deck.trim() ? c.deck.trim() : activeDeck,
+                });
+              } else {
+                collectedCards.push(c);
+              }
+            }
+          } else {
+            const cardDeck =
+              typeof obj.deck === 'string' && obj.deck.trim() ? obj.deck.trim() : activeDeck;
+            collectedCards.push({ ...obj, deck: cardDeck });
+          }
+        } else {
+          errors.push({
+            field: 'cards',
+            line: startLine,
+            message: `Line ${startLine}: Card entry must be a JSON object with "q" and "a".`,
+          });
+        }
+      } catch (err: any) {
+        errors.push({
+          field: 'json',
+          line: startLine,
+          message: `Line ${startLine}: Invalid JSON in card object: ${err?.message || 'Unable to parse'}`,
+        });
+      }
+
+      advanceLineCount(pos, endPos + 1);
+      pos = endPos + 1;
+      continue;
+    }
+
+    if (ch === '[') {
+      sawDirectiveOrCard = true;
+      const startLine = line;
+      const { endPos, closed } = scanBalancedJsonContainer(rawInput, pos, '[', ']');
+      if (!closed) {
+        errors.push({
+          field: 'json',
+          line: startLine,
+          message: `Line ${startLine}: Unclosed JSON array "[".`,
+        });
+        break;
+      }
+      const slice = rawInput.slice(pos, endPos + 1);
+      try {
+        const arr = JSON.parse(slice);
+        if (Array.isArray(arr)) {
+          for (const c of arr) {
+            if (c && typeof c === 'object') {
+              collectedCards.push({
+                ...c,
+                deck: typeof c.deck === 'string' && c.deck.trim() ? c.deck.trim() : activeDeck,
+              });
+            } else {
+              collectedCards.push(c);
+            }
+          }
+        }
+      } catch (err: any) {
+        errors.push({
+          field: 'json',
+          line: startLine,
+          message: `Line ${startLine}: Invalid JSON array: ${err?.message || 'Unable to parse'}`,
+        });
+      }
+      advanceLineCount(pos, endPos + 1);
+      pos = endPos + 1;
+      continue;
+    }
+
+    // Unexpected character outside @path or {...}
+    const lineEndIdx = rawInput.indexOf('\n', pos);
+    const endOfLine = lineEndIdx === -1 ? rawInput.length : lineEndIdx;
+    const snippet = rawInput.slice(pos, endOfLine).trim().slice(0, 40);
+    if (!sawDirectiveOrCard && !rawInput.includes('@path')) {
+      return null;
+    }
+    errors.push({
+      field: 'json',
+      line,
+      message: `Line ${line}: Unexpected syntax "${snippet}". Expected @path "..." or a card JSON object {...}.`,
+    });
+    pos = endOfLine === rawInput.length ? endOfLine : endOfLine + 1;
+    if (endOfLine !== rawInput.length) line++;
+  }
+
+  if (!sawDirectiveOrCard && errors.length === 0) {
+    return null;
+  }
+
+  if (collectedCards.length === 0) {
+    if (errors.length === 0) {
+      errors.push({
+        field: 'cards',
+        message: 'No cards found. Add at least one { "q": "...", "a": "..." } card object.',
+      });
+    }
+    return {
+      valid: false,
+      deck: firstExplicitDeck || activeDeck || defaultDeck,
+      cards: [],
+      allSayDirectives: [],
+      allImages: [],
+      allExistingAudios: [],
+      errors,
+    };
+  }
+
+  const resolvedBatchDeck = firstExplicitDeck || defaultDeck;
+  const parsedBatch = parseCardMarkBatchObject(
+    { deck: resolvedBatchDeck, cards: collectedCards },
+    resolvedBatchDeck
+  );
+  const combinedErrors = [...errors, ...parsedBatch.errors];
+  return {
+    ...parsedBatch,
+    valid: combinedErrors.length === 0,
+    errors: combinedErrors,
+  };
+}
+
 export function validateAndParseCardMarkJson(
   rawJson: string,
   defaultDeck: string = 'English::Vocabulary'
@@ -880,6 +1138,10 @@ export function validateAndParseCardMarkJson(
     const parsed = JSON.parse(trimmed);
     return parseCardMarkBatchObject(parsed, defaultDeck);
   } catch (err: any) {
+    const streamResult = parseCardMarkStream(trimmed, defaultDeck);
+    if (streamResult) {
+      return streamResult;
+    }
     return {
       valid: false,
       deck: defaultDeck,
@@ -909,6 +1171,25 @@ export function serializeCardMarkBatchJson(
     }),
   };
   return JSON.stringify(payload, null, 2);
+}
+
+export function serializeCardMarkStream(
+  defaultDeck: string,
+  cards: Array<CardMarkCardInput>
+): string {
+  let lastPath: string | null = null;
+  const chunks: string[] = [];
+  for (const c of cards) {
+    const cardPath = (c.deck || defaultDeck || 'English::Vocabulary').trim();
+    if (cardPath !== lastPath) {
+      chunks.push(`@path "${cardPath}"`);
+      lastPath = cardPath;
+    }
+    const item: Record<string, any> = { q: c.q, a: c.a };
+    if (c.tags && c.tags.length > 0) item.tags = c.tags;
+    chunks.push(JSON.stringify(item, null, 2));
+  }
+  return chunks.join('\n\n');
 }
 
 export const SAMPLE_CARDMARK_JSON = JSON.stringify(
