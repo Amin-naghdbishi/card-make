@@ -455,7 +455,7 @@ const css = `/* THEME: MINIMAL DARK - Clean Charcoal Minimalist Flashcard */
 a.replay-button,
 .comic-audio-btn {
   background-color: transparent !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border: none !important;
   color: #8E929B !important;
   font-weight: 600 !important;
   padding: 3px !important;

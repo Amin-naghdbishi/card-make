@@ -455,7 +455,7 @@ const css = `/* THEME: MINIMAL LIGHT - Clean Pure White Minimalist Flashcard */
 a.replay-button,
 .comic-audio-btn {
   background-color: transparent !important;
-  border: 1px solid rgba(0, 0, 0, 0.14) !important;
+  border: none !important;
   color: #64748B !important;
   font-weight: 600 !important;
   padding: 3px !important;
