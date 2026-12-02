@@ -40,6 +40,7 @@ import {
   CardMarkResolvedImageAsset,
   SAMPLE_CARDMARK_JSON,
   blocksToCardMark,
+  computeSayKey,
   extractCardTitleFromCardMark,
   inlineToCardMark,
   parseCardMarkDocument,
@@ -369,6 +370,7 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
 }) => {
   const elRef = useRef<HTMLElement>(null);
   const isEditingSayChipRef = useRef(false);
+  const sayClickTimerRef = useRef<number | null>(null);
 
   const renderedHtml = useMemo(
     () =>
@@ -454,13 +456,14 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
     if (playBtn) {
       e.preventDefault();
       e.stopPropagation();
+      if (document.activeElement === elRef.current) elRef.current?.blur();
       const chip = playBtn.closest('[data-cm-say-key]') as HTMLElement | null;
       if (chip) {
         const key = chip.getAttribute('data-cm-say-key') || '';
         const text = chip.getAttribute('data-cm-say-text') || '';
         const voice = chip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
         const speed = Number(chip.getAttribute('data-cm-say-speed') || '1') || 1;
-        onPlaySay(text, voice, speed, key);
+        onPlaySay(text, voice, speed, key || computeSayKey(text, voice, speed));
       }
       return;
     }
@@ -469,13 +472,14 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
     if (regenBtn) {
       e.preventDefault();
       e.stopPropagation();
+      if (document.activeElement === elRef.current) elRef.current?.blur();
       const chip = regenBtn.closest('[data-cm-say-key]') as HTMLElement | null;
       if (chip) {
         const key = chip.getAttribute('data-cm-say-key') || '';
         const text = chip.getAttribute('data-cm-say-text') || '';
         const voice = chip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
         const speed = Number(chip.getAttribute('data-cm-say-speed') || '1') || 1;
-        onRegenSay(text, voice, speed, key);
+        onRegenSay(text, voice, speed, key || computeSayKey(text, voice, speed));
       }
       return;
     }
@@ -486,10 +490,84 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
       e.stopPropagation();
       const ref = audioRefBtn.getAttribute('data-cm-audio-ref') || '';
       if (ref) onPlayAudioRef(ref);
+      return;
+    }
+
+    const sayTextEl = target.closest('.cm-ce-say-text') as HTMLElement | null;
+    if (sayTextEl && !isEditingSayChipRef.current) {
+      const sayChip = sayTextEl.closest('[data-cm-say-key]') as HTMLElement | null;
+      if (!sayChip) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (sayClickTimerRef.current) {
+        window.clearTimeout(sayClickTimerRef.current);
+      }
+      sayClickTimerRef.current = window.setTimeout(() => {
+        sayClickTimerRef.current = null;
+        if (isEditingSayChipRef.current || !sayTextEl.isConnected) return;
+        const origText = sayChip.getAttribute('data-cm-say-text') || sayTextEl.textContent || '';
+        const voice = sayChip.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+        const lang = sayChip.getAttribute('data-cm-say-lang') || 'en-US';
+        const speed = sayChip.getAttribute('data-cm-say-speed') || '1';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.dir = 'auto';
+        input.value = origText;
+        input.setAttribute('data-cm-say-editing', 'true');
+        input.className =
+          'bg-transparent border-b border-blue-400 outline-none text-inherit text-sm px-0.5 min-w-[90px]';
+
+        isEditingSayChipRef.current = true;
+        sayTextEl.replaceWith(input);
+        input.focus();
+        input.select();
+
+        let finished = false;
+        const finishTextEdit = (commit: boolean) => {
+          if (finished) return;
+          finished = true;
+          const nextVal = commit ? input.value.trim() || origText : origText;
+          const restoredSpan = document.createElement('span');
+          restoredSpan.className = 'cm-ce-say-text cursor-text';
+          restoredSpan.title = 'Click to edit text • Double-click to choose Piper voice';
+          restoredSpan.textContent = nextVal;
+
+          if (commit && nextVal !== origText) {
+            const nextRaw = `[[say voice=${voice} lang=${lang} speed=${speed}]]${nextVal}[[/say]]`;
+            sayChip.setAttribute('data-cm-raw', nextRaw);
+            sayChip.setAttribute('data-cm-say-text', nextVal);
+            sayChip.setAttribute('data-cm-say-key', computeSayKey(nextVal, voice, Number(speed) || 1));
+          }
+
+          input.replaceWith(restoredSpan);
+          isEditingSayChipRef.current = false;
+          if (commit && nextVal !== origText) {
+            emitChangeFromDom();
+          }
+        };
+
+        input.addEventListener('keydown', (ke) => {
+          if (ke.key === 'Enter') {
+            ke.preventDefault();
+            ke.stopPropagation();
+            finishTextEdit(true);
+          } else if (ke.key === 'Escape') {
+            ke.preventDefault();
+            ke.stopPropagation();
+            finishTextEdit(false);
+          }
+        });
+        input.addEventListener('blur', () => finishTextEdit(true));
+      }, 220);
     }
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (sayClickTimerRef.current) {
+      window.clearTimeout(sayClickTimerRef.current);
+      sayClickTimerRef.current = null;
+    }
     const target = e.target as HTMLElement;
     if (!target || !target.closest) return;
     if (target.closest('button')) return;
@@ -1725,9 +1803,9 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
               );
             }
 
-            const hoverRowCls = 'group relative';
+            const hoverRowCls = 'group flex items-start justify-between gap-2';
             const deleteBtn = (
-              <div className="opacity-0 group-hover:opacity-100 absolute -right-1 top-1 flex items-center gap-0.5 transition-opacity">
+              <div className="opacity-0 group-hover:opacity-100 shrink-0 flex items-center gap-0.5 pt-1 transition-opacity">
                 <button
                   type="button"
                   disabled={bIdx === 0}
