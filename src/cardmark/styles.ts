@@ -279,7 +279,7 @@ a.replay-button {
   background-color: rgba(59, 130, 246, 0.16) !important;
   border: 1px solid rgba(96, 165, 250, 0.35) !important;
   color: #93C5FD !important;
-  border-radius: 9999px !important;
+  border-radius: 4px !important;
   padding: 3px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
