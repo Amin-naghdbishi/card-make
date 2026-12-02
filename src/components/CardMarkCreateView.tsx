@@ -19,6 +19,8 @@ import {
   Code2,
   X,
   Trash2,
+  ArrowUp,
+  ArrowDown,
   Check,
   ArrowLeftRight,
   Heading as HeadingIcon,
@@ -1105,6 +1107,19 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     updateCardField(side, blocksToCardMark(nextBlocks));
   };
 
+  const handleMoveBlock = (side: 'q' | 'a', blockIndex: number, dir: -1 | 1) => {
+    if (!selectedCard) return;
+    const doc = side === 'q' ? qDoc : aDoc;
+    if (!doc) return;
+    const targetIdx = blockIndex + dir;
+    if (targetIdx < 0 || targetIdx >= doc.blocks.length) return;
+    const nextBlocks = [...doc.blocks];
+    const [moved] = nextBlocks.splice(blockIndex, 1);
+    nextBlocks.splice(targetIdx, 0, moved);
+    setEditingImageBlock(null);
+    updateCardField(side, blocksToCardMark(nextBlocks));
+  };
+
   const handleUpdateBlockInlines = (side: 'q' | 'a', blockIndex: number, rawInline: string) => {
     if (!selectedCard) return;
     const doc = side === 'q' ? qDoc : aDoc;
@@ -1712,18 +1727,46 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
 
             const hoverRowCls = 'group relative';
             const deleteBtn = (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteBlock(side, bIdx);
-                }}
-                className="opacity-0 group-hover:opacity-100 absolute -right-1 top-1 p-1 text-zinc-500 hover:text-rose-400 cursor-pointer transition-opacity"
-                title="Remove block"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
+              <div className="opacity-0 group-hover:opacity-100 absolute -right-1 top-1 flex items-center gap-0.5 transition-opacity">
+                <button
+                  type="button"
+                  disabled={bIdx === 0}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleMoveBlock(side, bIdx, -1);
+                  }}
+                  className="p-1 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                  title="Move up"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={bIdx === blocks.length - 1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleMoveBlock(side, bIdx, 1);
+                  }}
+                  className="p-1 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                  title="Move down"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteBlock(side, bIdx);
+                  }}
+                  className="p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                  title="Delete block"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
             );
 
             switch (block.type) {
@@ -1982,16 +2025,36 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
               }
               case 'divider':
                 return (
-                  <div key={`${block.id}_${bIdx}`} className="group relative py-1 flex items-center gap-2">
+                  <div key={`${block.id}_${bIdx}`} className="group relative py-1 flex items-center gap-1">
                     <hr className={`flex-1 border-0 h-px ${cardIsDark ? 'bg-[#3F3F45]' : 'bg-zinc-200'}`} />
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteBlock(side, bIdx)}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 text-rose-400 hover:text-rose-300 cursor-pointer"
-                      title="Delete divider"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity">
+                      <button
+                        type="button"
+                        disabled={bIdx === 0}
+                        onClick={() => handleMoveBlock(side, bIdx, -1)}
+                        className="p-0.5 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bIdx === blocks.length - 1}
+                        onClick={() => handleMoveBlock(side, bIdx, 1)}
+                        className="p-0.5 text-zinc-500 hover:text-zinc-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBlock(side, bIdx)}
+                        className="p-0.5 text-rose-400 hover:text-rose-300 cursor-pointer"
+                        title="Delete divider"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 );
               default:
