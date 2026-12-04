@@ -955,6 +955,36 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     [selectedCard, parsedBatch.cards, parsedBatch.deck, targetDeck, serializeCardsPreservingFormat]
   );
 
+  const handleDeleteCurrentCard = () => {
+    if (!selectedCard) return;
+    const effectiveDeck = targetDeck || parsedBatch.deck || 'English::Vocabulary';
+    const remainingCards = parsedBatch.cards
+      .filter((c) => c.index !== selectedCard.index)
+      .map((c) => ({
+        q: c.q,
+        a: c.a,
+        tags: c.tags,
+        deck: c.deck !== effectiveDeck ? c.deck : undefined,
+      }));
+    setRawJson(serializeCardsPreservingFormat(effectiveDeck, remainingCards));
+    setSelectedIndex((prev) => {
+      if (remainingCards.length === 0) return 0;
+      return Math.min(prev, remainingCards.length - 1);
+    });
+    setManagedMeta((prev) => {
+      const next: Record<number, ManagedCardMeta> = {};
+      Object.entries(prev).forEach(([key, val]) => {
+        const idx = Number(key);
+        if (idx < selectedCard.index) {
+          next[idx] = val;
+        } else if (idx > selectedCard.index) {
+          next[idx - 1] = val;
+        }
+      });
+      return next;
+    });
+  };
+
   const handleAddCard = () => {
     const effectiveDeck = targetDeck || parsedBatch.deck || 'English::Vocabulary';
     const nextCards = [
@@ -3013,7 +3043,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             </div>
 
             {/* 4. BOTTOM PAGINATION BAR (exact match to Complete by Tag) */}
-            {parsedBatch.cards.length > 1 && (
+            {parsedBatch.cards.length >= 1 && (
               <div className="w-full flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800 text-xs select-none">
                 <button
                   type="button"
@@ -3029,9 +3059,20 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
                   <span>Previous</span>
                 </button>
 
-                <span className="font-mono text-xs text-zinc-500">
-                  Card {selectedIndex + 1} of {parsedBatch.cards.length}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-zinc-500">
+                    Card {selectedIndex + 1} of {parsedBatch.cards.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDeleteCurrentCard}
+                    title="Delete this card from batch"
+                    className="px-2.5 py-1.5 border border-rose-300 dark:border-rose-800/80 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-none flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
 
                 <button
                   type="button"
