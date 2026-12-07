@@ -2244,7 +2244,7 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   return (
     <div className="w-full min-h-[calc(100vh-3.5rem)] flex flex-col md:flex-row min-w-0">
       {/* LEFT COLUMN: 25% width - Minimal Create Controls matching Complete by Tag */}
-      <div className="w-full md:w-1/4 shrink-0 border-r border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 min-w-0 flex flex-col select-none">
+      <div className="w-full md:w-1/4 shrink-0 border-r border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 min-w-0 flex flex-col">
         <div className="flex items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             Create

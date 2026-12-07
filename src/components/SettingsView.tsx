@@ -750,7 +750,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
     <div className="w-full min-h-[calc(100vh-3.5rem)] flex flex-col md:flex-row min-w-0">
       {/* LEFT SIDEBAR: Minimal Navigation */}
       <aside
-        className={`shrink-0 transition-all duration-200 flex flex-col border-r border-zinc-200 dark:border-zinc-800 select-none ${
+        className={`shrink-0 transition-all duration-200 flex flex-col border-r border-zinc-200 dark:border-zinc-800 ${
           isSidebarCollapsed ? 'w-full md:w-14' : 'w-full md:w-56'
         } ${isDark ? 'bg-[#18181B] text-zinc-100' : 'bg-[#F8FAFC] text-zinc-900'}`}
       >
