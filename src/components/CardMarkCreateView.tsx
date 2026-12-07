@@ -30,9 +30,18 @@ import {
   List as ListIcon,
   Table as TableIcon,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Eye,
+  Edit3,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { AppSettings, AppTheme } from '../types';
 import {
+  CARDMARK_MINIMAL_DARK_CSS,
   CardMarkBlock,
   CardMarkInline,
   CardMarkManagedCard,
@@ -64,6 +73,7 @@ import {
 } from '../services/api';
 import type { PiperVoice } from '../../server/piper';
 import { useAppTheme } from '../context/ThemeContext';
+import { useTranslation } from '../i18n';
 
 interface CardMarkCreateViewProps {
   settings: AppSettings;
@@ -94,6 +104,18 @@ function escapeHtmlStr(val: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function decodePreviewBlankAnswers(attr: string | null): string[] {
+  if (!attr) return [];
+  return attr
+    .split('|||')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function normalizePreviewBlankAns(val: string): string {
+  return val.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function parseSingleInlineLine(raw: string): CardMarkInline[] {
@@ -677,6 +699,17 @@ const CardMarkEditableSpan: React.FC<CardMarkEditableSpanProps> = ({
 
 export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings }) => {
   const { isDark } = useAppTheme();
+  const { isRTL } = useTranslation();
+
+  // Workspace layout state (Step A)
+  const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(true);
+  const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(true);
+  const [previewWidthPct, setPreviewWidthPct] = useState<number>(32);
+  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
+  const [previewViewMode, setPreviewViewMode] = useState<'desktop' | 'mobile'>('desktop');
+  const [isResizingPreview, setIsResizingPreview] = useState<boolean>(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
 
   const initialDeck = settings.anki?.defaultDeck || 'English::Vocabulary';
   const [rawJson, setRawJson] = useState<string>(SAMPLE_CARDMARK_JSON);
@@ -832,6 +865,199 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
     }),
     [uploadedAudios, selectedMeta?.audioAssets]
   );
+
+  const frontPreviewHtml = useMemo(
+    () =>
+      qDoc
+        ? renderCardMarkHtml(qDoc, {
+            mode: 'preview',
+            audioAssets: mergedAudioAssets,
+            imageAssets: mergedImageAssets,
+            interactiveBlanks: true,
+          })
+        : '',
+    [qDoc, mergedAudioAssets, mergedImageAssets]
+  );
+
+  const backPreviewHtml = useMemo(
+    () =>
+      aDoc
+        ? renderCardMarkHtml(aDoc, {
+            mode: 'preview',
+            audioAssets: mergedAudioAssets,
+            imageAssets: mergedImageAssets,
+            interactiveBlanks: true,
+          })
+        : '',
+    [aDoc, mergedAudioAssets, mergedImageAssets]
+  );
+
+  const scopedPreviewCss = useMemo(() => {
+    const base =
+      CARDMARK_MINIMAL_DARK_CSS.replace(/\.card,/g, '.cm-preview-root .card,')
+        .replace(/\.nightMode \.card,/g, '.cm-preview-root .nightMode .card,')
+        .replace(/\.nightMode\.card/g, '.cm-preview-root .nightMode.card') +
+      `\n.cm-preview-root .cm-card-wrapper { min-height: auto !important; border-radius: var(--radius-md) !important; }`;
+
+    if (cardThemeStyle === 'minimal-light') {
+      return (
+        base +
+        `\n.cm-preview-root.cm-preview-light .cm-card-wrapper { background-color: #FFFFFF !important; color: #18181B !important; border: 1px solid #E4E4E7 !important; }
+.cm-preview-root.cm-preview-light .cm-heading,
+.cm-preview-root.cm-preview-light .cm-heading-2,
+.cm-preview-root.cm-preview-light .cm-bold { color: #18181B !important; }
+.cm-preview-root.cm-preview-light .cm-heading-2 { border-bottom-color: #E4E4E7 !important; }
+.cm-preview-root.cm-preview-light .cm-heading-3,
+.cm-preview-root.cm-preview-light .cm-paragraph,
+.cm-preview-root.cm-preview-light .cm-italic { color: #27272A !important; }
+.cm-preview-root.cm-preview-light .cm-divider { border-top-color: #E4E4E7 !important; }
+.cm-preview-root.cm-preview-light .cm-blank-input { background-color: #F4F4F5 !important; color: #18181B !important; border-color: #D4D4D8 !important; }`
+      );
+    }
+
+    return base;
+  }, [cardThemeStyle]);
+
+  const handleStartPreviewResize = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+
+      const startX = e.clientX;
+      const startWidthPct = previewWidthPct;
+      setIsResizingPreview(true);
+
+      const onMouseMove = (moveEvt: MouseEvent) => {
+        const rawDelta = startX - moveEvt.clientX;
+        const directionalDelta = isRTL ? -rawDelta : rawDelta;
+        const deltaPct = (directionalDelta / rect.width) * 100;
+        const clamped = Math.min(45, Math.max(22, startWidthPct + deltaPct));
+        setPreviewWidthPct(Number(clamped.toFixed(1)));
+      };
+
+      const onMouseUp = () => {
+        setIsResizingPreview(false);
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    },
+    [previewWidthPct, isRTL]
+  );
+
+  const handleSplitterKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const growKey = isRTL ? 'ArrowRight' : 'ArrowLeft';
+    const shrinkKey = isRTL ? 'ArrowLeft' : 'ArrowRight';
+    if (e.key === growKey) {
+      e.preventDefault();
+      setPreviewWidthPct((prev) => Math.min(45, prev + 2));
+    } else if (e.key === shrinkKey) {
+      e.preventDefault();
+      setPreviewWidthPct((prev) => Math.max(22, prev - 2));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setPreviewWidthPct(22);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setPreviewWidthPct(45);
+    }
+  };
+
+  const evaluateLivePreviewBlanks = (scope: HTMLElement | null, revealOnly: boolean) => {
+    if (!scope) return;
+    const inputs = scope.querySelectorAll<HTMLInputElement>('.cm-blank-input');
+    const resultBox = scope.querySelector<HTMLElement>('.cm-blank-result');
+    if (!inputs.length) return;
+
+    let correctCount = 0;
+    const details: string[] = [];
+
+    inputs.forEach((input) => {
+      const expectedList = decodePreviewBlankAnswers(input.getAttribute('data-answers'));
+      const userVal = normalizePreviewBlankAns(input.value);
+      const slot = input.closest('.cm-blank-slot');
+      const tag = slot?.querySelector<HTMLElement>('.cm-blank-answer-tag') || null;
+      const expectedDisplay = expectedList.join(' / ');
+
+      if (revealOnly) {
+        input.value = expectedList[0] || '';
+        input.classList.remove('is-incorrect');
+        input.classList.add('is-correct');
+        if (tag) tag.textContent = expectedDisplay;
+        correctCount++;
+        return;
+      }
+
+      const isMatch = expectedList.some((ans) => normalizePreviewBlankAns(ans) === userVal);
+      if (isMatch) {
+        correctCount++;
+        input.classList.remove('is-incorrect');
+        input.classList.add('is-correct');
+        if (tag) tag.textContent = '';
+      } else {
+        input.classList.remove('is-correct');
+        input.classList.add('is-incorrect');
+        if (tag) tag.textContent = expectedDisplay;
+        details.push(expectedDisplay);
+      }
+    });
+
+    if (resultBox) {
+      if (revealOnly) {
+        resultBox.className = 'cm-blank-result is-correct';
+        resultBox.textContent = 'Answers revealed.';
+      } else if (correctCount === inputs.length) {
+        resultBox.className = 'cm-blank-result is-correct';
+        resultBox.textContent = `Correct! (${correctCount}/${inputs.length})`;
+      } else {
+        resultBox.className = 'cm-blank-result is-incorrect';
+        resultBox.textContent = `${correctCount}/${inputs.length} correct. Expected: ${details.join(', ')}`;
+      }
+    }
+  };
+
+  const handlePreviewClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (!target || !target.closest) return;
+
+    const audioBtn = target.closest('.cm-audio-btn') as HTMLElement | null;
+    if (audioBtn) {
+      const key = audioBtn.getAttribute('data-cm-audio-key');
+      const ref = audioBtn.getAttribute('data-cm-audio-ref');
+      const sayText = audioBtn.getAttribute('data-cm-say-text') || '';
+      const sayVoice = audioBtn.getAttribute('data-cm-say-voice') || 'en_US-lessac-medium';
+      const saySpeed = Number(audioBtn.getAttribute('data-cm-say-speed') || '1') || 1.0;
+
+      if (ref) {
+        handlePlayExistingAudioRef(ref);
+        return;
+      }
+      if (key) {
+        handlePlayOrSynthAudio(sayText, sayVoice, saySpeed, key);
+      }
+      return;
+    }
+
+    const checkBtn = target.closest('.cm-blank-check-btn');
+    const revealBtn = target.closest('.cm-blank-reveal-btn');
+    if (checkBtn || revealBtn) {
+      const scope = (checkBtn || revealBtn)?.closest('.cm-side-content') as HTMLElement | null;
+      evaluateLivePreviewBlanks(scope, Boolean(revealBtn));
+    }
+  };
+
+  const handlePreviewKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (e.key === 'Enter' && target?.classList?.contains('cm-blank-input')) {
+      e.preventDefault();
+      evaluateLivePreviewBlanks(target.closest('.cm-side-content'), false);
+    }
+  };
 
   const handleLoadJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2242,9 +2468,16 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
   };
 
   return (
-    <div className="w-full min-h-[calc(100vh-3.5rem)] flex flex-col md:flex-row min-w-0">
-      {/* LEFT COLUMN: 25% width - Minimal Create Controls matching Complete by Tag */}
-      <div className="w-full md:w-1/4 shrink-0 border-r border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 min-w-0 flex flex-col">
+    <div className="w-full min-h-[calc(100vh-3rem)] lg:h-[calc(100vh-3rem)] flex flex-col lg:flex-row min-w-0 bg-canvas">
+      {/* LEFT DRAWER: Collapsible Batch JSON & Cards List */}
+      <aside
+        aria-label="Batch JSON and cards list"
+        className={
+          isLeftDrawerOpen
+            ? 'w-full lg:w-[276px] xl:w-[296px] shrink-0 bg-surface border-b lg:border-b-0 lg:border-e border-line p-4 min-w-0 flex flex-col lg:overflow-y-auto'
+            : 'hidden'
+        }
+      >
         <div className="flex items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             Create
@@ -2440,10 +2673,110 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             )}
           </div>
         </div>
-      </div>
+      </aside>
 
-      {/* RIGHT COLUMN: 75% width - Identical Top Bar, Toolbar, Canvas, and Bottom Navigation as Complete by Tag */}
-      <div className="w-full md:w-3/4 flex-1 min-w-0 p-4 sm:p-6 flex flex-col">
+      {/* RIGHT WORKBENCH: Workspace Layout Strip + Editor / Resizable Preview Split */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-0">
+        {/* Slim Workspace Layout Controls */}
+        <div className="h-10 px-3 sm:px-4 border-b border-line bg-surface flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsLeftDrawerOpen((v) => !v)}
+              aria-expanded={isLeftDrawerOpen}
+              title={isLeftDrawerOpen ? 'Collapse batch drawer' : 'Expand batch drawer'}
+              aria-label={isLeftDrawerOpen ? 'Collapse batch drawer' : 'Expand batch drawer'}
+              className="w-7 h-7 rounded-[var(--radius-sm)] flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-subtle transition-[background-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              {isLeftDrawerOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
+
+            <div className="h-4 w-px bg-line shrink-0" aria-hidden="true" />
+
+            <span className="truncate text-[length:var(--type-sm)] font-medium text-ink">
+              {selectedCard
+                ? extractCardTitleFromCardMark(selectedCard.q) || `Card #${selectedIndex + 1}`
+                : 'No card selected'}
+            </span>
+            {parsedBatch.cards.length > 0 && (
+              <span className="hidden sm:inline text-[length:var(--type-sm)] text-ink-muted tabular-nums shrink-0">
+                {selectedIndex + 1}/{parsedBatch.cards.length}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Mobile (< lg) Editor / Preview Switcher */}
+            <div
+              role="tablist"
+              aria-label="Workspace pane"
+              className="inline-flex lg:hidden items-center p-0.5 rounded-[var(--radius-sm)] bg-subtle border border-line"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'editor'}
+                onClick={() => setMobilePane('editor')}
+                className={`h-6 px-2 rounded-[4px] text-[length:var(--type-sm)] font-medium flex items-center gap-1 cursor-pointer transition-[background-color,color] duration-150 ${
+                  mobilePane === 'editor'
+                    ? 'bg-surface text-ink'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Editor</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'preview'}
+                onClick={() => setMobilePane('preview')}
+                className={`h-6 px-2 rounded-[4px] text-[length:var(--type-sm)] font-medium flex items-center gap-1 cursor-pointer transition-[background-color,color] duration-150 ${
+                  mobilePane === 'preview'
+                    ? 'bg-surface text-ink'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Preview</span>
+              </button>
+            </div>
+
+            {/* Desktop (lg+) Live Preview Collapse / Expand Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsPreviewOpen((v) => !v)}
+              aria-expanded={isPreviewOpen}
+              title={isPreviewOpen ? 'Collapse live preview' : 'Show live preview'}
+              className="hidden lg:inline-flex h-7 px-2.5 rounded-[var(--radius-sm)] border border-line bg-surface hover:bg-subtle text-[length:var(--type-sm)] font-medium text-ink-secondary hover:text-ink items-center gap-1.5 transition-[background-color,color,border-color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              {isPreviewOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5" />
+              )}
+              <span>Preview</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Split Editor + Live Preview Container */}
+        <div
+          ref={splitContainerRef}
+          className={`flex-1 min-h-0 flex flex-col lg:flex-row min-w-0 ${
+            isResizingPreview ? 'select-none' : ''
+          }`}
+        >
+          {/* PRIMARY CARDMARK EDITOR PANE */}
+          <div
+            className={`flex-1 min-w-0 p-4 sm:p-5 flex-col min-h-0 bg-canvas overflow-y-auto ${
+              mobilePane === 'editor' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
         {selectedCard ? (
           <div className="w-full flex flex-col gap-0 flex-1 min-h-0">
             {/* 1. TOP CONTEXT BAR: Note Type & Deck | Tags | Show Card in Anki | Save to Anki */}
@@ -3095,11 +3428,152 @@ export const CardMarkCreateView: React.FC<CardMarkCreateViewProps> = ({ settings
             <div className="text-sm font-semibold text-zinc-600 dark:text-zinc-300">
               No card selected
             </div>
-            <p className="text-xs text-zinc-500 max-w-md">
-              Paste valid CardMark JSON or load a .json file on the left to preview and edit cards.
-            </p>
+              <p className="text-xs text-zinc-500 max-w-md">
+                Paste valid CardMark JSON or load a .json file on the left to preview and edit cards.
+              </p>
+            </div>
+          )}
           </div>
-        )}
+
+          {/* DRAGGABLE 1PX SPLIT DIVIDER (Desktop lg+ when Preview is open) */}
+          {isPreviewOpen && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize live preview"
+              aria-valuemin={22}
+              aria-valuemax={45}
+              aria-valuenow={Math.round(previewWidthPct)}
+              tabIndex={0}
+              onMouseDown={handleStartPreviewResize}
+              onDoubleClick={() => setPreviewWidthPct(32)}
+              onKeyDown={handleSplitterKeyDown}
+              title="Drag to resize preview (double-click to reset)"
+              className="hidden lg:flex items-stretch justify-center w-[9px] -mx-[4px] z-10 cursor-col-resize select-none group shrink-0 focus-visible:outline-none"
+            >
+              <span
+                className={`w-px transition-colors duration-150 ${
+                  isResizingPreview
+                    ? 'bg-accent'
+                    : 'bg-line group-hover:bg-accent group-focus-visible:bg-accent'
+                }`}
+              />
+            </div>
+          )}
+
+          {/* COLLAPSIBLE & RESIZABLE LIVE ANKI PREVIEW PANE */}
+          <aside
+            aria-label="Live Anki preview"
+            style={{ ['--cm-preview-width' as any]: `${previewWidthPct}%` }}
+            className={`${
+              mobilePane === 'preview'
+                ? 'flex'
+                : isPreviewOpen
+                ? 'hidden lg:flex'
+                : 'hidden'
+            } w-full lg:w-[var(--cm-preview-width)] shrink-0 flex-col min-h-0 bg-subtle border-t lg:border-t-0 lg:border-s border-line`}
+          >
+            {/* Preview Header */}
+            <div className="h-10 px-3 border-b border-line bg-surface flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Eye className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
+                <span className="text-[length:var(--type-sm)] font-medium text-ink truncate">
+                  Live Preview
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <div className="inline-flex items-center p-0.5 rounded-[var(--radius-sm)] bg-subtle border border-line">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewViewMode('desktop')}
+                    title="Desktop card width"
+                    aria-label="Desktop card width"
+                    aria-pressed={previewViewMode === 'desktop'}
+                    className={`w-6 h-6 rounded-[4px] flex items-center justify-center cursor-pointer transition-[background-color,color] duration-150 ${
+                      previewViewMode === 'desktop'
+                        ? 'bg-surface text-ink'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewViewMode('mobile')}
+                    title="Mobile AnkiDroid width"
+                    aria-label="Mobile AnkiDroid width"
+                    aria-pressed={previewViewMode === 'mobile'}
+                    className={`w-6 h-6 rounded-[4px] flex items-center justify-center cursor-pointer transition-[background-color,color] duration-150 ${
+                      previewViewMode === 'mobile'
+                        ? 'bg-surface text-ink'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewOpen(false)}
+                  title="Collapse live preview"
+                  aria-label="Collapse live preview"
+                  className="hidden lg:flex w-6 h-6 rounded-[var(--radius-sm)] items-center justify-center text-ink-secondary hover:text-ink hover:bg-subtle transition-[background-color,color] duration-150 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Preview Content */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 flex flex-col items-center">
+              <style>{scopedPreviewCss}</style>
+              {selectedCard && (frontPreviewHtml || backPreviewHtml) ? (
+                <div
+                  ref={previewContainerRef}
+                  onClick={handlePreviewClick}
+                  onKeyDown={handlePreviewKeyDown}
+                  className={`cm-preview-root w-full transition-[max-width] duration-150 ${
+                    cardThemeStyle === 'minimal-light' ? 'cm-preview-light' : ''
+                  } ${previewViewMode === 'mobile' ? 'max-w-[385px]' : 'max-w-full'}`}
+                >
+                  <div
+                    className="cm-card-wrapper"
+                    style={{
+                      ...(cardCustomBg ? { backgroundColor: cardCustomBg } : {}),
+                      ...(cardCustomBorder
+                        ? { borderColor: cardCustomBorder, borderStyle: 'solid', borderWidth: '2px' }
+                        : {}),
+                    }}
+                  >
+                    <div className="cm-card">
+                      {(sideView === 'both' || sideView === 'q') && (
+                        <div
+                          className={sideView === 'both' ? 'cm-back-question' : ''}
+                          dangerouslySetInnerHTML={{ __html: frontPreviewHtml }}
+                        />
+                      )}
+                      {sideView === 'both' && <hr className="cm-divider cm-qa-divider" />}
+                      {(sideView === 'both' || sideView === 'a') && (
+                        <div dangerouslySetInnerHTML={{ __html: backPreviewHtml }} />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="w-full flex-1 flex flex-col items-center justify-center text-center p-6 border border-dashed border-line rounded-[var(--radius-md)] bg-surface/60">
+                  <p className="text-[length:var(--type-sm)] font-medium text-ink-secondary">
+                    No card content to preview
+                  </p>
+                  <p className="mt-1 text-[length:var(--type-sm)] text-ink-muted max-w-[32ch]">
+                    Select or add a card in the editor to see its rendered Anki preview.
+                  </p>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );
