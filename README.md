@@ -1,1504 +1,366 @@
-<div align="center">
+# CardMark Language Guide
 
-# 🗂️ Flashcard Generator
+**CardMark** is the markup and JSON format used by Flashcard Generator to write, preview, synthesize audio for, and import flashcards into Anki (`CardMark Minimal Dark` note type).
 
-### Automatically create professional Anki flashcards for learning English
-
-Automatically generate meanings, IPA, examples, translations, memory hooks, pronunciations, and images
-with support for **Ollama, Piper TTS, and AnkiConnect**
-
-<br>
-
-<!-- Application Interface Screenshots -->
-<p align="center">
-  <img src="Screenshotv.png" alt="Flashcard Generator Light Mode" width="850">
-</p>
-
-<p align="center">
-  <img src="Screenshot-dark.png" alt="Flashcard Generator Dark Mode" width="850">
-</p>
-
-<p align="center">
-  <img src="Screenshot1.png" alt="Flashcard Generator Live Preview" width="850">
-</p>
-
-<br>
-
+Every card has a **front** (`q`), a **back** (`a`), optional **tags**, and an optional **deck** path.
 
 ---
 
-## ✨ Features
+## 1. Input Formats
 
-* 🧠 Generate vocabulary information using AI
-* 🤖 **Ollama** support for fully offline use
-* ☁️ Support for Gemini and OpenAI-compatible services
-* 🔊 Generate pronunciations with **Piper TTS**
-* 🇺🇸 American and 🇬🇧 British English pronunciation
-* 📝 Create standard and spelling cards
-* 🖼️ Automatically search for images when appropriate
-* 📚 Direct integration with Anki using AnkiConnect
-* 📦 Batch processing for large numbers of words
-* 🌙 Multiple themes for Anki cards
-* 🌐 Persian and English interface
+You can write or paste cards into the **CardMark JSON** editor (or load a `.json`, `.cardmark`, or `.txt` file) using any of four supported structures.
 
----
-
-# 🚀 Installation & Usage
-
-There are two ways to run the application:
-
-1. **Pre-built AppImage on Linux**
-2. **Run the project with Node.js on Windows or Linux**
-
----
-
-# 🪟 Installation on Windows
-
-## 1. Install Node.js
-
-First, download and install Node.js from the official website:
-
-https://nodejs.org/en/download/
-
-Choose the **LTS** version.
-
-After installation, open PowerShell or Command Prompt and verify the installation:
-
-```powershell
-node --version
-npm --version
-```
-
-If version numbers are displayed, Node.js has been installed successfully.
-
----
-
-## 2. Get the Project
-
-Project repository:
-
-https://github.com/Amin-naghdbishi/english-flashcard-generator
-
-Using Git:
-
-```powershell
-git clone https://github.com/Amin-naghdbishi/english-flashcard-generator.git
-cd english-flashcard-generator
-```
-
-If you don't have Git installed, open the GitHub repository and select:
-
-**Code → Download ZIP**
-
-Then extract the downloaded ZIP file.
-
----
-
-## 3. Install Dependencies
-
-Open a terminal inside the project folder and run:
-
-```powershell
-npm install
-```
-
-This will install all the dependencies required by the project.
-
----
-
-## 4. Run the Application
-
-To run the development version:
-
-```powershell
-npm run dev
-```
-
-Or, if you want to run the production build:
-
-```powershell
-npm run build
-npm start
-```
-
-After starting the application, open the URL shown in the terminal in your browser.
-
-Usually:
-
-```text
-http://localhost:3000
-```
-
----
-
-# 🐧 Installation on Linux
-
-## Quick Method: AppImage
-
-If you only want to use the application and don't need to modify the source code, the AppImage is the easiest option.
-
-Download the latest release from the Releases page:
-
-https://github.com/Amin-naghdbishi/english-flashcard-generator/releases
-
-Then make the AppImage executable:
-
-```bash
-chmod +x Flashcard-Generator-*.AppImage
-```
-
-Run it:
-
-```bash
-./Flashcard-Generator-*.AppImage
-```
-
-The AppImage does not require Node.js.
-
-> To use the offline features, you still need to install Ollama and Piper separately.
-
----
-
-# 🐧 Run from Source with Node.js on Linux
-
-If you want to run or modify the project source code, install Node.js first.
-
-Official website:
-
-https://nodejs.org/en/download/
-
-Then:
-
-```bash
-git clone https://github.com/Amin-naghdbishi/english-flashcard-generator.git
-cd english-flashcard-generator
-npm install
-npm run dev
-```
-
-To run the production version:
-
-```bash
-npm run build
-npm start
-```
-
----
-
-# 📴 Fully Offline Mode
-
-To use the application without cloud services, you need two additional components:
-
-* **Ollama** → Generates vocabulary information locally
-* **Piper TTS** → Generates pronunciation audio locally
-
-You will also need:
-
-* **Anki + AnkiConnect** → Stores the generated flashcards
-
-Overall architecture:
-
-```text
-                  Flashcard Generator
-                                      │
-              ┌──────────┴──────────┐
-              │                     │
-           Ollama                 Piper
-        Offline AI            Offline TTS
-              │                     │
-              └──────────┬──────────┘
-                         │
-                    AnkiConnect
-                         │
-                        Anki
-```
-
----
-
-# 🤖 Install Ollama
-
-## Linux
-
-Official documentation:
-
-https://docs.ollama.com/linux
-
-Install Ollama:
-
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-```
-
-Then verify the installation:
-
-```bash
-ollama --version
-```
-
-If the Ollama service does not start automatically:
-
-```bash
-ollama serve
-```
-
----
-
-## Download the Recommended Model
-
-The recommended model for this project is:
-
-```bash
-ollama pull gemma3:4b
-```
-
-Check the installed models:
-
-```bash
-ollama list
-```
-
-You should see something similar to:
-
-```text
-gemma3:4b
-```
-
-In Flashcard Generator, select:
-
-```text
-Settings
-→ AI Provider
-→ Ollama
-→ Model: gemma3:4b
-```
-
-Then test the connection.
-
----
-
-# 🔊 Install Piper TTS
-
-Piper is a local text-to-speech engine that can run as an HTTP server on port `5000`.
-
-This step is **optional but recommended** for offline use.
-
-## 1. Create a Python Environment
-
-On Linux:
-
-```bash
-python3 -m venv ~/piper-env
-source ~/piper-env/bin/activate
-```
-
-Then:
-
-```bash
-pip install --upgrade pip
-pip install "piper-tts[http]"
-```
-
----
-
-# 🎙️ Download Piper Voices
-
-This project uses two high-quality voices:
-
-### 🇺🇸 American English
-
-`en_US-lessac-high`
-
-### 🇬🇧 British English
-
-`en_GB-cori-high`
-
-Both voices are available in the official Piper Voices collection on Hugging Face.
-
-## Download the Models
-
-First, create a directory for the voices:
-
-```bash
-mkdir -p ~/piper-voices
-cd ~/piper-voices
-```
-
-### 🇺🇸 Lessac
-
-```bash
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/high/en_US-lessac-high.onnx
-
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/high/en_US-lessac-high.onnx.json
-```
-
-### 🇬🇧 Cori
-
-```bash
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/cori/high/en_GB-cori-high.onnx
-
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/cori/high/en_GB-cori-high.onnx.json
-```
-
-Verify the downloaded files:
-
-```bash
-ls -lh ~/piper-voices
-```
-
-You should have these four files:
-
-```text
-en_US-lessac-high.onnx
-en_US-lessac-high.onnx.json
-
-en_GB-cori-high.onnx
-en_GB-cori-high.onnx.json
-```
-
----
-
-# 🌐 Run Piper as a Server
-
-Activate the Piper environment:
-
-```bash
-source ~/piper-env/bin/activate
-```
-
-Then start the server:
-
-```bash
-python3 -m piper.http_server \
-  --model ~/piper-voices/en_US-lessac-high.onnx \
-  --data-dir ~/piper-voices \
-  --port 5000
-```
-
-The server should now be available at:
-
-```text
-http://127.0.0.1:5000
-```
-
-Test it:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
----
-
-# ⚙️ Run Piper as a systemd Service
-
-If you don't want to start Piper manually every time, you can run it as a persistent Linux service.
-
-Create the service file:
-
-```bash
-sudo nano /etc/systemd/system/piper.service
-```
-
-Add:
-
-```ini
-[Unit]
-Description=Piper TTS Server
-After=network.target
-
-[Service]
-Type=simple
-User=%i
-ExecStart=%h/piper-env/bin/python -m piper.http_server --model %h/piper-voices/en_US-lessac-high.onnx --data-dir %h/piper-voices --port 5000
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-```
-
-Then run:
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now piper.service
-```
-
-Check the service status:
-
-```bash
-systemctl --user status piper.service
-```
-
-View the logs:
-
-```bash
-journalctl --user -u piper.service -f
-```
-
-Test the server:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
-If you receive a JSON response, Piper is running correctly.
-
----
-
-# 🇺🇸🇬🇧 Using American and British Voices
-
-To allow the application to use both voices, keep both voice files in:
-
-```text
-~/piper-voices/
-```
-
-In Flashcard Generator settings:
-
-```text
-TTS Engine: Piper
-Server: http://127.0.0.1:5000
-
-American Voice:
-en_US-lessac-high
-
-British Voice:
-en_GB-cori-high
-```
-
-For slower pronunciation, the application can use a higher `length_scale` value. Piper's default value is `1`.
-
----
-
-# 🃏 Install Anki
-
-Download Anki from the official website:
-
-https://apps.ankiweb.net/
-
-Install and launch Anki.
-
----
-
-# 🔌 Install AnkiConnect
-
-Flashcard Generator uses **AnkiConnect** to send generated cards directly to Anki.
-
-In Anki, go to:
-
-```text
-Tools
-→ Add-ons
-→ Get Add-ons
-```
-
-Enter the following code:
-
-```text
-2055492159
-```
-
-After installing the add-on, **completely close Anki and launch it again.**
-
----
-
-# 🧪 Test AnkiConnect
-
-With Anki running, you can test AnkiConnect on Linux with:
-
-```bash
-curl -s http://127.0.0.1:8765 \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"action":"version","version":6}'
-```
-
-If everything is working correctly, you should receive:
+### 1.1 Batch JSON Object (Recommended for single-deck sets)
 
 ```json
-{"result":6,"error":null}
+{
+  "deck": "English::Vocabulary",
+  "cards": [
+    {
+      "q": "# **Abandon**\n\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]",
+      "a": "# رها کردن، ترک کردن\n\n- **Part of speech:** verb\n- **IPA:** `/əˈbændən/`",
+      "tags": ["verbs", "b1"]
+    }
+  ]
+}
 ```
 
-If you receive this response, AnkiConnect is ready to use.
+### 1.2 CardMark Stream with `@path` Directives (Recommended for multiple decks)
 
----
+When organizing cards across different decks or subdecks in one file, use `@path "Deck::Subdeck"` before card objects. Each `@path` applies to all following cards until the next `@path` (unless a card specifies its own `"deck"` property).
 
-# ⚙️ Configure Flashcard Generator
+```cardmark
+@path "English::Vocabulary::Verbs"
 
-After installing the required services, launch the application.
+{
+  "q": "# **Abandon**\n\n> He {{abandoned}} his car in the snow.",
+  "a": "# رها کردن\n\n[[say voice=en_US-lessac-medium lang=en-US speed=0.9]]He abandoned his car in the snow.[[/say]]",
+  "tags": ["verbs", "b1"]
+}
 
-Open **Settings**.
+@path "Science::Biology"
 
-## AI
-
-For offline use:
-
-```text
-Provider: Ollama
-URL: http://127.0.0.1:11434
-Model: gemma3:4b
+{
+  "q": "## ساختار سلول\n\nآب از {{1:هیدروژن|H2}} و {{2:اکسیژن|O2}} تشکیل شده است.",
+  "a": "1. هسته\n2. سیتوپلاسم\n3. غشای سلولی",
+  "tags": ["biology"]
+}
 ```
 
-## TTS
-
-```text
-Engine: Piper
-URL: http://127.0.0.1:5000
-
-American:
-en_US-lessac-high
-
-British:
-en_GB-cori-high
-```
-
-## Anki
-
-```text
-URL: http://127.0.0.1:8765
-```
-
----
-
-# 📝 Create Your First Flashcard
-
-Go to:
-
-```text
-Create Card
-```
-
-Enter a word, for example:
-
-```text
-readability
-```
-
-Then select:
-
-```text
-Generate Flashcard
-```
-
-The application will generate the card information and send it directly to Anki.
-
-Example generated content:
-
-```text
-Word:
-readability
-
-Phonetic:
-/ˌriːdəˈbɪləti/
-
-Meaning:
-the ease with which something can be read
-
-Example:
-The readability of this book is excellent.
-
-Memory Hook:
-read + ability
-```
-
----
-
-# 📦 Create Multiple Cards at Once
-
-You can use Batch Processing to generate a large number of flashcards at once.
-
-Example:
-
-```text
-Word=abandon
-Deck=English::Vocabulary
---
-Word=hesitate
-Deck=English::Vocabulary
---
-Word=readability
-Deck=English::Vocabulary
-```
-
-The application will convert each block into a separate flashcard.
-
----
-
-# 🛠️ Quick Troubleshooting
-
-## The Application Does Not Start
-
-Check Node.js:
-
-```bash
-node --version
-npm --version
-```
-
-Then:
-
-```bash
-npm install
-npm run dev
-```
-
----
-
-## Ollama Is Not Working
-
-Check the installed models:
-
-```bash
-ollama list
-```
-
-Or test the server:
-
-```bash
-curl http://127.0.0.1:11434
-```
-
-If Ollama is not running:
-
-```bash
-ollama serve
-```
-
----
-
-## Piper Is Not Working
-
-Check the Piper server:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
-If you don't receive a response:
-
-```bash
-systemctl --user status piper.service
-```
-
-View the logs:
-
-```bash
-journalctl --user -u piper.service -f
-```
-
----
-
-## AnkiConnect Is Not Working
-
-First, make sure Anki is running.
-
-Then test:
-
-```bash
-curl -s http://127.0.0.1:8765 \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"action":"version","version":6}'
-```
-
-If you do not receive `result: 6`, check your AnkiConnect installation and restart Anki.
-
----
-
-# 🔐 Usage Modes
-
-### ☁️ Online
-
-```text
-Flashcard Generator
-        ↓
-Google Gemini / Custom AI
-        ↓
-Piper or Online TTS
-        ↓
-Anki
-```
-
-### 📴 Fully Offline
-
-```text
-Flashcard Generator
-        ↓
-Ollama
-        ↓
-Piper TTS
-        ↓
-AnkiConnect
-        ↓
-Anki
-```
-
-In fully offline mode, text and audio generation are performed locally on your computer, so no cloud API is required for these features.
-
----
-
-# 📚 Important Links
-
-* **Project:** https://github.com/Amin-naghdbishi/english-flashcard-generator
-* **Releases:** https://github.com/Amin-naghdbishi/english-flashcard-generator/releases
-* **Node.js:** https://nodejs.org/en/download/
-* **Ollama:** https://ollama.com/
-* **Ollama Linux Documentation:** https://docs.ollama.com/linux
-* **Piper Voices:** https://huggingface.co/rhasspy/piper-voices
-* **Anki:** https://apps.ankiweb.net/
-* **AnkiConnect:** https://github.com/FooSoft/anki-connect
-
----
-
-### ❤️ Built to make learning English with Anki easier
-
-If you encounter a problem, please report it in the [Issues section](https://github.com/Amin-naghdbishi/english-flashcard-generator/issues) of the project.
-
-
----
-
-<div align="center">
-
-# 🗂️ Flashcard Generator
-
-### ساخت خودکار فلش‌کارت‌های حرفه‌ای Anki برای یادگیری زبان انگلیسی
-
-تولید خودکار معنی، IPA، مثال، ترجمه، Memory Hook، تلفظ و تصویر
-با پشتیبانی از **Ollama، Piper TTS و AnkiConnect**
-
-</div>
-
----
-
-## ✨ قابلیت‌ها
-
-* 🧠 تولید اطلاعات لغت با AI
-* 🤖 پشتیبانی از **Ollama** برای استفاده کاملاً آفلاین
-* ☁️ پشتیبانی از Gemini و سرویس‌های OpenAI-Compatible
-* 🔊 تولید تلفظ با **Piper TTS**
-* 🇺🇸 تلفظ آمریکایی و 🇬🇧 بریتانیایی
-* 📝 ساخت کارت‌های معمولی و Spelling
-* 🖼️ جستجوی خودکار تصویر برای کلمات مناسب
-* 📚 اتصال مستقیم به Anki با AnkiConnect
-* 📦 پردازش تعداد زیادی لغت به صورت Batch
-* 🌙 تم‌های مختلف برای کارت‌های Anki
-* 🌐 رابط فارسی و انگلیسی
-
----
-
-# 🚀 نصب و اجرا
-
-دو روش برای اجرای برنامه وجود دارد:
-
-1. **نسخه آماده AppImage در Linux**
-2. **اجرای پروژه با Node.js در Windows و Linux**
-
----
-
-# 🪟 نصب در Windows
-
-## 1. نصب Node.js
-
-ابتدا Node.js را از سایت رسمی دانلود و نصب کنید:
-
-https://nodejs.org/en/download/
-
-نسخه **LTS** را انتخاب کنید. صفحه رسمی Node.js در حال حاضر نسخه LTS را جداگانه مشخص می‌کند.
-
-بعد از نصب، PowerShell یا Command Prompt را باز کنید و بررسی کنید:
-
-```powershell
-node --version
-npm --version
-```
-
-اگر شماره نسخه نمایش داده شد، Node.js با موفقیت نصب شده است.
-
----
-
-## 2. دریافت پروژه
-
-مخزن پروژه:
-
-https://github.com/Amin-naghdbishi/english-flashcard-generator
-
-با Git:
-
-```powershell
-git clone https://github.com/Amin-naghdbishi/english-flashcard-generator.git
-cd english-flashcard-generator
-```
-
-اگر Git ندارید، می‌توانید از صفحه GitHub گزینه:
-
-**Code → Download ZIP**
-
-را انتخاب کنید و فایل را Extract کنید.
-
----
-
-## 3. نصب وابستگی‌ها
-
-داخل پوشه پروژه اجرا کنید:
-
-```powershell
-npm install
-```
-
-این دستور تمام کتابخانه‌های مورد نیاز پروژه را نصب می‌کند.
-
----
-
-## 4. اجرای برنامه
-
-برای اجرای نسخه توسعه:
-
-```powershell
-npm run dev
-```
-
-یا اگر پروژه برای اجرای نسخه ساخته‌شده تنظیم شده است:
-
-```powershell
-npm run build
-npm start
-```
-
-بعد از اجرا، آدرس نمایش داده‌شده در ترمینال را در مرورگر باز کنید.
-
-معمولاً:
-
-```text
-http://localhost:3000
-```
-
----
-
-# 🐧 نصب در Linux
-
-## روش سریع: AppImage
-
-اگر فقط می‌خواهید از برنامه استفاده کنید و قصد توسعه ندارید، AppImage ساده‌ترین روش است.
-
-از صفحه Releases آخرین نسخه را دریافت کنید:
-
-https://github.com/Amin-naghdbishi/english-flashcard-generator/releases
-
-بعد:
-
-```bash
-chmod +x Flashcard-Generator-*.AppImage
-```
-
-و اجرا کنید:
-
-```bash
-./Flashcard-Generator-*.AppImage
-```
-
-AppImage به Node.js پروژه نیاز ندارد.
-
-> برای استفاده از قابلیت‌های آفلاین همچنان باید Ollama و Piper را جداگانه نصب کنید.
-
----
-
-# 🐧 اجرای پروژه با Node.js در Linux
-
-اگر می‌خواهید سورس پروژه را اجرا یا ویرایش کنید، ابتدا Node.js را نصب کنید.
-
-سایت رسمی:
-
-https://nodejs.org/en/download/
-
-سپس:
-
-```bash
-git clone https://github.com/Amin-naghdbishi/english-flashcard-generator.git
-cd english-flashcard-generator
-npm install
-npm run dev
-```
-
-برای اجرای نسخه نهایی:
-
-```bash
-npm run build
-npm start
-```
-
----
-
-# 📴 حالت کاملاً آفلاین
-
-برای استفاده بدون سرویس‌های ابری، دو برنامه لازم دارید:
-
-* **Ollama** → تولید اطلاعات متنی لغات
-* **Piper TTS** → تولید تلفظ صوتی
-
-همچنین برای ذخیره کارت‌ها:
-
-* **Anki + AnkiConnect**
-
-ساختار کلی:
-
-```text
-                  Flashcard Generator
-                                      │
-              ┌──────────┴──────────┐
-              │                                               │
-           Ollama                                     Piper
-          AI آفلاین                                TTS آفلاین
-              │                                               │
-              └──────────┬──────────┘
-                                       │
-                           AnkiConnect
-                                       │
-                                    Anki
-```
-
----
-
-# 🤖 نصب Ollama
-
-## Linux
-
-مستندات رسمی:
-
-https://docs.ollama.com/linux
-
-نصب:
-
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-```
-
-سپس بررسی کنید:
-
-```bash
-ollama --version
-```
-
-اگر سرویس به صورت خودکار اجرا نشد:
-
-```bash
-ollama serve
-```
-
----
-
-## دانلود مدل پیشنهادی
-
-مدل پیشنهادی این پروژه:
-
-```bash
-ollama pull gemma3:4b
-```
-
-بررسی مدل‌های نصب‌شده:
-
-```bash
-ollama list
-```
-
-باید چیزی شبیه این ببینید:
-
-```text
-gemma3:4b
-```
-
-در Flashcard Generator نیز:
-
-```text
-Settings
-→ AI Provider
-→ Ollama
-→ Model: gemma3:4b
-```
-
-سپس اتصال را آزمایش کنید.
-
----
-
-# 🔊 نصب Piper TTS
-
-Piper یک موتور تبدیل متن به گفتار محلی است و می‌تواند به صورت HTTP server روی پورت `5000` اجرا شود.
-
-این بخش برای حالت آفلاین **اختیاری اما پیشنهادی** است.
-
-## 1. ساخت محیط Python
-
-Linux:
-
-```bash
-python3 -m venv ~/piper-env
-source ~/piper-env/bin/activate
-```
-
-سپس:
-
-```bash
-pip install --upgrade pip
-pip install "piper-tts[http]"
-```
-
----
-
-# 🎙️ دانلود صداهای Piper
-
-این پروژه از دو صدای باکیفیت استفاده می‌کند:
-
-### 🇺🇸 American English
-
-`en_US-lessac-high`
-
-### 🇬🇧 British English
-
-`en_GB-cori-high`
-
-هر دو Voice در مجموعه رسمی Piper Voices روی Hugging Face موجود هستند. Lessac با کیفیت `high` برای انگلیسی آمریکایی و Cori با کیفیت `high` برای انگلیسی بریتانیایی ارائه شده‌اند.
-
-## دانلود مدل‌ها
-
-ابتدا پوشه صداها را بسازید:
-
-```bash
-mkdir -p ~/piper-voices
-cd ~/piper-voices
-```
-
-### 🇺🇸 Lessac
-
-```bash
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/high/en_US-lessac-high.onnx
-
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/high/en_US-lessac-high.onnx.json
-```
-
-### 🇬🇧 Cori
-
-```bash
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/cori/high/en_GB-cori-high.onnx
-
-wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/cori/high/en_GB-cori-high.onnx.json
-```
-
-بررسی:
-
-```bash
-ls -lh ~/piper-voices
-```
-
-باید چهار فایل داشته باشید:
-
-```text
-en_US-lessac-high.onnx
-en_US-lessac-high.onnx.json
-
-en_GB-cori-high.onnx
-en_GB-cori-high.onnx.json
-```
-
----
-
-# 🌐 اجرای Piper به صورت Server
-
-برای اجرای Piper:
-
-```bash
-source ~/piper-env/bin/activate
-```
-
-سپس:
-
-```bash
-python3 -m piper.http_server \
-  --model ~/piper-voices/en_US-lessac-high.onnx \
-  --data-dir ~/piper-voices \
-  --port 5000
-```
-
-سرور باید روی این آدرس اجرا شود:
-
-```text
-http://127.0.0.1:5000
-```
-
-تست:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
-Piper API رسمی نیز `/voices` را برای مشاهده Voiceهای موجود و `/synthesize` را برای تولید WAV ارائه می‌کند.
-
----
-
-# ⚙️ اجرای Piper به صورت سرویس systemd
-
-اگر نمی‌خواهید هر بار Piper را دستی اجرا کنید، می‌توانید آن را به سرویس دائمی Linux تبدیل کنید.
-
-فایل سرویس را بسازید:
-
-```bash
-sudo nano /etc/systemd/system/piper.service
-```
-
-این محتوا را قرار دهید:
-
-```ini
-[Unit]
-Description=Piper TTS Server
-After=network.target
-
-[Service]
-Type=simple
-User=%i
-ExecStart=%h/piper-env/bin/python -m piper.http_server --model %h/piper-voices/en_US-lessac-high.onnx --data-dir %h/piper-voices --port 5000
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-```
-
-> اگر این روش با نسخه systemd شما مناسب نبود، می‌توانید `User=%i` را حذف کرده و نام کاربری خودتان را مستقیماً قرار دهید.
-
-سپس:
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now piper.service
-```
-
-وضعیت:
-
-```bash
-systemctl --user status piper.service
-```
-
-مشاهده لاگ:
-
-```bash
-journalctl --user -u piper.service -f
-```
-
-تست:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
-اگر JSON دریافت کردید، Piper فعال است.
-
----
-
-# 🇺🇸🇬🇧 استفاده همزمان از American و British
-
-برای اینکه برنامه بتواند هر دو صدا را استفاده کند، هر دو Voice را در:
-
-```text
-~/piper-voices/
-```
-
-قرار دهید.
-
-در تنظیمات Flashcard Generator:
-
-```text
-TTS Engine: Piper
-Server: http://127.0.0.1:5000
-
-American Voice:
-en_US-lessac-high
-
-British Voice:
-en_GB-cori-high
-```
-
-برای سرعت آهسته‌تر نیز برنامه می‌تواند از `length_scale` بالاتر استفاده کند؛ مقدار پیش‌فرض Piper برابر `1` است.
-
----
-
-# 🃏 نصب Anki
-
-Anki را از سایت رسمی دریافت کنید:
-
-https://apps.ankiweb.net/
-
-Anki را نصب و اجرا کنید.
-
----
-
-# 🔌 نصب AnkiConnect
-
-Flashcard Generator برای ارسال مستقیم کارت‌ها به Anki به **AnkiConnect** نیاز دارد.
-
-در Anki:
-
-```text
-Tools
-→ Add-ons
-→ Get Add-ons
-```
-
-کد زیر را وارد کنید:
-
-```text
-2055492159
-```
-
-پس از نصب، **Anki را کاملاً ببندید و دوباره اجرا کنید.**
-
-AnkiConnect یک افزونه برای ارائه API به برنامه‌های دیگر است؛ مخزن قدیمی GitHub آن در سال 2025 آرشیو شده و پروژه به SourceHut منتقل شده است.
-
----
-
-# 🧪 آزمایش AnkiConnect
-
-وقتی Anki باز است، در Linux می‌توانید اجرا کنید:
-
-```bash
-curl -s http://127.0.0.1:8765 \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"action":"version","version":6}'
-```
-
-اگر همه‌چیز درست باشد، نتیجه‌ای مشابه زیر دریافت می‌کنید:
+**`@path` rules:**
+- Must be enclosed in double quotes: `@path "Parent::Child"`.
+- Subdecks are separated by `::` and no segment may be empty (`"A::::B"` is invalid).
+- Commas and blank lines between card objects are optional.
+
+### 1.3 JSON Array
 
 ```json
-{"result":6,"error":null}
+[
+  {
+    "deck": "English::Idioms",
+    "q": "**Break the ice**",
+    "a": "یخ جمع را شکستن، شروع به صحبت کردن",
+    "tags": ["idioms"]
+  }
+]
 ```
 
-اگر چنین پاسخی دریافت کردید، اتصال آماده است.
+### 1.4 Single Card JSON Object
+
+```json
+{
+  "q": "**Ephemeral**",
+  "a": "زودگذر، کوتاه‌مدت",
+  "tags": ["c1"]
+}
+```
+
+### Card Object Fields
+
+| Field | Required | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `q` | Yes | `string` or CardMark 2.0 object | Front (question) side of the card. Must be non-empty. |
+| `a` | Yes | `string` or CardMark 2.0 object | Back (answer) side of the card. |
+| `tags` | No | `string[]` or comma-separated `string` | Anki tags (e.g. `["b1", "verbs"]` or `"b1, verbs"`). |
+| `deck` | No | `string` | Overrides the batch/stream deck for this card only. |
+
+> **Note on JSON newlines:** Inside JSON strings, represent line breaks as `\n` (and escape double quotes as `\"`).
 
 ---
 
-# ⚙️ تنظیم Flashcard Generator
+## 2. CardMark 1.0 (Markdown) Block Syntax
 
-پس از نصب سرویس‌ها، برنامه را اجرا کنید.
+CardMark strings are divided into blocks separated by blank lines or block markers.
 
-در Settings:
+### 2.1 Headings
 
-## AI
+Supports levels 1 through 3 (`#`, `##`, `###` followed by a space):
 
-برای حالت آفلاین:
-
-```text
-Provider: Ollama
-URL: http://127.0.0.1:11434
-Model: gemma3:4b
+```markdown
+# Main Word or Title
+## Section Heading
+### Subsection
 ```
 
-## TTS
+### 2.2 Paragraphs
 
-```text
-Engine: Piper
-URL: http://127.0.0.1:5000
+Consecutive plain lines form a single paragraph. Single line breaks within a paragraph render as line breaks (`<br />`); blank lines start a new paragraph.
 
-American:
-en_US-lessac-high
+### 2.3 Example Blocks (`>`)
 
-British:
-en_GB-cori-high
+Lines starting with `>` render as styled example blocks. Consecutive `>` lines merge into one block.
+
+```markdown
+> He **abandoned** his car in the snow.
+> او ماشینش را در برف رها کرد.
 ```
 
-## Anki
+### 2.4 Quote / Note Blocks (`>>>`)
 
-```text
-URL: http://127.0.0.1:8765
+Lines starting with `>>>` render as highlighted note/quote callouts. Consecutive `>>>` lines merge into one block.
+
+```markdown
+>>> نکته: از نظر ساختاری برای تأکید روی «ترک کامل» استفاده می‌شود.
 ```
 
+### 2.5 Lists (Unordered & Ordered)
+
+- **Unordered lists**: Start lines with `- ` or `* `.
+- **Ordered lists**: Start lines with `1. `, `2. `, `3. `, etc.
+
+```markdown
+- **Part of speech:** verb
+- **IPA:** `/əˈbændən/`
+
+1. هسته
+2. سیتوپلاسم
+3. غشای سلولی
+```
+
+### 2.6 Tables
+
+Standard pipe tables with a header row, a separator row (`---`, `:---`, `:---:`, `---:`), and one or more body rows:
+
+```markdown
+| Word | Past | Meaning |
+| :--- | :--- | :--- |
+| abandon | abandoned | رها کردن |
+| begin | began | شروع کردن |
+```
+
+### 2.7 Standalone Images
+
+Place `![alt text](source)` on its own line to render a centered `<figure>`. If `alt text` is non-empty, it renders as a `<figcaption>` below the image.
+
+```markdown
+![Snow-covered car](https://example.com/car.jpg)
+```
+
+### 2.8 Dividers
+
+Three or more hyphens on their own line insert a horizontal rule:
+
+```markdown
 ---
-
-# 📝 ساخت اولین کارت
-
-به بخش:
-
-```text
-Create Card
-```
-
-بروید.
-
-مثلاً بنویسید:
-
-```text
-readability
-```
-
-سپس:
-
-```text
-Generate Flashcard
-```
-
-برنامه اطلاعات کارت را تولید کرده و آن را مستقیماً در Anki قرار می‌دهد.
-
-نمونه اطلاعات تولیدشده:
-
-```text
-Word:
-readability
-
-Phonetic:
-/ˌriːdəˈbɪləti/
-
-Meaning:
-خوانایی، سهولت خوانده شدن
-
-Example:
-The readability of this book is excellent.
-
-Memory Hook:
-read + ability
-```
-
----
-
-# 📦 ساخت چند کارت به صورت همزمان
-
-برای تعداد زیادی لغت می‌توانید از Batch Processing استفاده کنید.
-
-نمونه:
-
-```text
-Word=abandon
-Deck=English::Vocabulary
---
-Word=hesitate
-Deck=English::Vocabulary
---
-Word=readability
-Deck=English::Vocabulary
-```
-
-برنامه هر بلوک را به یک کارت جداگانه تبدیل می‌کند.
-
----
-
-# 🛠️ عیب‌یابی سریع
-
-## برنامه اجرا نمی‌شود
-
-بررسی Node.js:
-
-```bash
-node --version
-npm --version
-```
-
-سپس:
-
-```bash
-npm install
-npm run dev
 ```
 
 ---
 
-## Ollama کار نمی‌کند
+## 3. Inline Syntax
 
-بررسی:
+Inline syntax works inside headings, paragraphs, examples (`>`), quotes (`>>>`), list items, and table cells.
 
-```bash
-ollama list
+### 3.1 Text Formatting
+
+| Syntax | Output | Notes |
+| :--- | :--- | :--- |
+| `**text**` | **Bold** | Can nest other inline elements |
+| `*text*` | *Italic* | Can nest other inline elements |
+| `~~text~~` | ~~Strikethrough~~ | Can nest other inline elements |
+| `` `text` `` | `Inline code` | Ideal for IPA (`/əˈbændən/`) and technical tokens |
+| `\*`, `\{`, `\[`, `\@`, `` \` ``, `\\` | Literal character | Backslash escapes the next character |
+
+### 3.2 Inline Speech Synthesis (`[[say]]`)
+
+Synthesize spoken audio automatically using **Piper TTS**:
+
+```markdown
+[[say voice=en_US-lessac-medium lang=en-US speed=0.9]]He abandoned his car in the snow.[[/say]]
 ```
 
-یا:
+**Attributes (all optional):**
 
-```bash
-curl http://127.0.0.1:11434
+| Attribute | Default | Allowed Values / Notes |
+| :--- | :--- | :--- |
+| `voice` | `en_US-lessac-medium` | Any installed Piper voice ID. Built-in presets: `en_US-lessac-high`, `en_US-lessac-medium`, `en_GB-cori-high`, `ar_JO-SA_dii-high`, `ar_JO-SA_miro_V2-high`. |
+| `lang` (or `language`) | `en-US` | Language tag for metadata/UI (e.g. `en-US`, `en-GB`, `ar-JO`). |
+| `speed` | `1.0` | Number from `0.25` to `3.0` (`0.8` = slower, `1.0` = normal, `1.2` = faster). Mapped to Piper `length_scale = 1 / clamp(speed, 0.4, 2.5)`. |
+
+**Behavior:**
+- In the live preview, each `[[say]]` renders an interactive speaker button (`Play` / `Synthesize & play`).
+- When importing to Anki, identical `(voice, speed, text)` directives share a deterministic `.wav` file (`say_<hash>.wav`), uploaded to Anki's media folder and exported as `[sound:say_<hash>.wav]`.
+- Multi-line text inside `[[say ...]]...[[/say]]` is supported and whitespace-normalized.
+- Empty `[[say]][[/say]]` produces a validation error.
+
+### 3.3 Existing Audio Files (`@[ref]`)
+
+Attach an existing audio file instead of synthesizing speech:
+
+```markdown
+@[pronunciation.mp3]
 ```
 
-اگر Ollama اجرا نیست:
+Supported formats: `.mp3`, `.wav`, `.ogg`, `.m4a`, `.aac`, `.opus`, `.flac`, `.webm`. Exported to Anki as `[sound:filename]`.
 
-```bash
-ollama serve
+### 3.4 Interactive Blanks (`{{...}}`)
+
+Create fill-in-the-blank exercises inside cards. Whenever a card side contains at least one `{{...}}` blank, **Check Answer** (`Enter`) and **Reveal** buttons are automatically rendered.
+
+| Syntax | Behavior |
+| :--- | :--- |
+| `{{abandoned}}` | Single accepted answer |
+| `{{color\|colour}}` | Multiple accepted answers separated by `\|` |
+| `{{1:hydrogen\|H2}}` | Numbered/ordered blank (`1:` badge shown before input) |
+
+Matching trims extra whitespace and is case-insensitive.
+
+### 3.5 Inline Images
+
+You can also place `![alt](src)` inside paragraphs, list items, or table cells to embed an inline image.
+
+---
+
+## 4. CardMark 2.0 Content Objects (`markdown`, `html`, `svg`, `mixed`)
+
+Instead of a plain string, `q` or `a` (or both) may be a **CardMark 2.0** JSON object with a `"type"` field. You can even combine a plain CardMark 1.0 string on `q` with a CardMark 2.0 object on `a`.
+
+### 4.1 `markdown`
+
+Equivalent to a standard CardMark string wrapped as an explicit object:
+
+```json
+{
+  "type": "markdown",
+  "content": "# **Resilient**\n\n[[say voice=en_US-lessac-high speed=0.9]]Resilient[[/say]]"
+}
+```
+
+### 4.2 `html` (Custom HTML + Scoped CSS)
+
+Render custom layouts with optional scoped CSS:
+
+```json
+{
+  "type": "html",
+  "html": "<div class=\"vocab-box\"><h2>Ephemeral</h2><p>Lasting for a very short time.</p></div>",
+  "css": ".vocab-box { padding: 16px; border: 1px solid #3f3f46; border-radius: 10px; } .vocab-box h2 { margin: 0 0 6px; color: #60a5fa; }"
+}
+```
+
+**Security & CSS scoping rules:**
+- HTML is sanitized: `<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>`, `<applet>`, `<meta>`, `<link>`, `<base>`, `<form>`, `<noscript>`, `<template>`, inline `on*` event handlers, `srcdoc`/`formaction`, and `javascript:`/`vbscript:`/`data:text/html`/`data:application/`/`data:image/svg+xml` URLs are stripped.
+- CSS is automatically scoped to each block's unique class so styles cannot leak into the app or other cards. `@import`, `@charset`, CSS comments, `expression(...)`, and `javascript:`/`vbscript:` URLs are stripped. `@media`, `@supports`, `@layer`, `@container`, and `@keyframes` are preserved.
+
+### 4.3 `svg` (Diagrams & Visuals)
+
+Must contain a valid `<svg>...</svg>` root element:
+
+```json
+{
+  "type": "svg",
+  "content": "<svg viewBox=\"0 0 320 120\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"8\" y=\"8\" width=\"304\" height=\"104\" rx=\"12\" fill=\"#1e293b\"/><text x=\"160\" y=\"66\" text-anchor=\"middle\" font-size=\"18\" fill=\"#f8fafc\">Water = H₂O</text></svg>"
+}
+```
+
+SVG markup is sanitized: `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<style>`, `on*` attributes, and `<animate>`/`<set>` targeting `href`/`xlink:href`/`on*` are removed.
+
+### 4.4 `mixed` (Combine Markdown, HTML, and SVG)
+
+Stack multiple blocks of `"markdown"`, `"html"`, and `"svg"` in any order inside `"blocks"`:
+
+```json
+{
+  "type": "mixed",
+  "blocks": [
+    {
+      "type": "markdown",
+      "content": "## Water Molecule\n\n[[say voice=en_US-lessac-medium speed=0.9]]Water consists of hydrogen and oxygen.[[/say]]"
+    },
+    {
+      "type": "svg",
+      "content": "<svg viewBox=\"0 0 240 100\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"120\" cy=\"50\" r=\"24\" fill=\"#ef4444\"/><circle cx=\"68\" cy=\"68\" r=\"14\" fill=\"#e2e8f0\"/><circle cx=\"172\" cy=\"68\" r=\"14\" fill=\"#e2e8f0\"/></svg>"
+    },
+    {
+      "type": "html",
+      "html": "<div class=\"note\">Bond angle: <strong>104.5°</strong></div>",
+      "css": ".note { padding: 10px 14px; background: #1e293b; border-radius: 8px; text-align: center; }"
+    }
+  ]
+}
+```
+
+Any `"markdown"` block inside `"mixed"` supports full CardMark inline syntax (`[[say]]`, `@[...]`, `{{...}}`, `![...](...)`, tables, lists, etc.).
+
+---
+
+## 5. Media Resolution (Images & Audio)
+
+For both `![alt](src)` images and `@[src]` audio references, the server resolves assets up to **25 MB** from four sources in order:
+
+1. **Uploaded files** added through the editor UI (matched by filename).
+2. **Inline data URIs** (`data:image/png;base64,...` or `data:audio/mpeg;base64,...`).
+3. **Remote HTTP/HTTPS URLs** (`https://...` — downloaded during preview/import and stored in Anki's media collection).
+4. **Local file paths** (absolute paths, `~/...`, relative to project root, `public/`, or `public/assets/`).
+
+Supported image extensions: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.bmp`, `.avif`.
+Supported audio extensions: `.mp3`, `.wav`, `.ogg`, `.m4a`, `.aac`, `.opus`, `.flac`, `.webm`.
+
+---
+
+## 6. RTL, Persian, and Multilingual Cards
+
+- Every rendered block (`heading`, `paragraph`, `example`, `quote`, `list` items, `table` cells, `figcaption`) and `{{blank}}` input automatically uses `dir="auto"`.
+- Persian (`Vazirmatn`) and phonetic IPA (`Charis SIL`) fonts are bundled into both the app and the exported Anki note type (`CardMark Minimal Dark`), so Persian RTL, English LTR, and mixed bidirectional lines align cleanly in desktop Anki and AnkiDroid.
+
+---
+
+## 7. Anki Storage & Duplicate Detection
+
+When imported to Anki, cards use the **`CardMark Minimal Dark`** note type with five fields:
+
+- `Front` — Rendered front HTML (with `[sound:...]` tags for audio)
+- `Back` — Rendered back HTML
+- `CardMarkQ` — Original `q` source (string or JSON for CardMark 2.0)
+- `CardMarkA` — Original `a` source
+- `CardKey` — Deterministic hash computed from `q` and `a`
+
+When **Skip duplicates** is enabled, cards whose `CardKey` already exists in the target deck are skipped and marked `Dup`.
+
+---
+
+## 8. Complete Copy-Paste Example
+
+```cardmark
+@path "English::Vocabulary::B1"
+
+{
+  "q": "# **Abandon**\n\n[[say voice=en_US-lessac-medium lang=en-US speed=0.8]]Abandon[[/say]]\n\n> He {{abandoned|left}} his car in the snow.",
+  "a": "# رها کردن، ترک کردن\n\n- **Part of speech:** verb\n- **IPA:** `/əˈbændən/`\n\n## Examples\n> [[say voice=en_US-lessac-medium lang=en-US speed=0.9]]He abandoned his car in the snow.[[/say]]\n\n>>> نکته: از نظر ساختاری برای تأکید روی «ترک کامل» استفاده می‌شود.\n\n| Base | Past | Past Participle |\n| --- | --- | --- |\n| abandon | abandoned | abandoned |",
+  "tags": ["verbs", "b1"]
+}
 ```
 
 ---
 
-## Piper کار نمی‌کند
+## 9. Common Validation Errors
 
-بررسی:
-
-```bash
-curl http://127.0.0.1:5000/voices
-```
-
-اگر پاسخی دریافت نشد:
-
-```bash
-systemctl --user status piper.service
-```
-
-و لاگ:
-
-```bash
-journalctl --user -u piper.service -f
-```
-
----
-
-## AnkiConnect کار نمی‌کند
-
-اول مطمئن شوید Anki باز است.
-
-سپس:
-
-```bash
-curl -s http://127.0.0.1:8765 \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"action":"version","version":6}'
-```
-
-اگر `result: 6` دریافت نشد، AnkiConnect را بررسی و Anki را Restart کنید.
-
----
-
-# 🔐 حالت‌های استفاده
-
-### ☁️ آنلاین
-
-```text
-Flashcard Generator
-        ↓
-Google Gemini / Custom AI
-        ↓
-Piper یا Online TTS
-        ↓
-Anki
-```
-
-### 📴 کاملاً آفلاین
-
-```text
-Flashcard Generator
-        ↓
-Ollama
-        ↓
-Piper TTS
-        ↓
-AnkiConnect
-        ↓
-Anki
-```
-
-در حالت دوم، تولید متن و صوت روی کامپیوتر خودتان انجام می‌شود و برای این بخش‌ها نیازی به API ابری ندارید.
-
----
-
-# 📚 لینک‌های مهم
-
-* **Project:** https://github.com/Amin-naghdbishi/english-flashcard-generator
-* **Releases:** https://github.com/Amin-naghdbishi/english-flashcard-generator/releases
-* **Node.js:** https://nodejs.org/en/download/
-* **Ollama:** https://ollama.com/
-* **Ollama Linux Documentation:** https://docs.ollama.com/linux
-* **Piper Voices:** https://huggingface.co/rhasspy/piper-voices
-* **Anki:** https://apps.ankiweb.net/
-* **AnkiConnect:** https://github.com/FooSoft/anki-connect
-
-
+| Error | Cause | Fix |
+| :--- | :--- | :--- |
+| `@path must be enclosed in double quotes` | Unquoted or single-quoted `@path` | Use `@path "Deck::Subdeck"` |
+| `Subdeck names separated by "::" cannot be empty` | Leading/trailing/double `::` | Use `"English::B1"`, not `"English::::B1"` |
+| `Empty [[say]]...[[/say]] block` | Nothing between `]]` and `[[/say]]` | Add spoken text inside `[[say]]text[[/say]]` |
+| `Invalid speed="..." in [[say]]` | Non-numeric or out-of-range speed | Use a number between `0.25` and `3.0` |
+| `Unclosed interactive blank "{{"` | Missing closing `}}` | Close with `{{answer}}` |
+| `Empty blank "{{}}"` | No answer inside `{{...}}` | Provide at least one answer: `{{answer}}` |
+| `CardMark 2.0 "svg" content must contain a valid <svg> root element` | Missing `<svg` tag in `svg` object | Wrap markup in `<svg ...>...</svg>` |
+| `Mixed block #N has unsupported type` | Invalid `type` in `mixed.blocks` | Use only `"markdown"`, `"html"`, or `"svg"` |
