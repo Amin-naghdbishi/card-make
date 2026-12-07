@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Sliders, RefreshCw, Tags, Pin, PinOff, Search } from 'lucide-react';
+import { Sparkles, Sliders, RefreshCw, Tags, Search, Sun, Moon } from 'lucide-react';
 import { AppTheme } from '../types';
 import { useAppTheme } from '../context/ThemeContext';
 import { useTranslation } from '../i18n';
@@ -38,53 +38,43 @@ interface NavigationStripProps {
   onToggleTts?: () => void;
 }
 
-function getIndicatorClasses(isChecking: boolean, isOnline: boolean, isDisabled: boolean = false): { dot: string; container: string } {
-  if (isDisabled) {
-    return {
-      dot: 'bg-zinc-400 dark:bg-zinc-500',
-      container: 'border-zinc-400/30 dark:border-zinc-600/30',
-    };
-  }
-  if (isChecking) {
-    return {
-      dot: 'bg-amber-500 animate-pulse',
-      container: 'border-amber-500/30',
-    };
-  }
-  if (isOnline) {
-    return {
-      dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]',
-      container: 'border-emerald-500/20',
-    };
-  }
-  return {
-    dot: 'bg-rose-500',
-    container: 'border-rose-500/20',
-  };
+function getStatusDotClass(isChecking: boolean, isOnline: boolean, isDisabled: boolean = false): string {
+  if (isDisabled) return 'bg-ink-muted';
+  if (isChecking) return 'bg-[var(--status-warning)] animate-pulse';
+  if (isOnline) return 'bg-[var(--status-success)]';
+  return 'bg-[var(--status-danger)]';
 }
+
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  labelKey: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'create', labelKey: 'nav.create', Icon: Sparkles },
+  { id: 'complete-by-tag', labelKey: 'nav.completeByTag', Icon: Tags },
+  { id: 'browser', labelKey: 'nav.cardBrowser', Icon: Search },
+  { id: 'settings', labelKey: 'nav.settings', Icon: Sliders },
+];
 
 export const NavigationStrip: React.FC<NavigationStripProps> = ({
   currentTab,
   onSelectTab,
   status,
   onRefreshStatus,
-  appTheme: propTheme,
-  isPinned = false,
-  onTogglePin,
   isVisible = true,
   onMouseEnter,
   onMouseLeave,
   onToggleTts,
 }) => {
   const themeContext = useAppTheme();
-  const { t } = useTranslation();
+  const { t, isRTL } = useTranslation();
   const isDark = themeContext.isDark;
 
   // AI state
   const isAiDisabled = status.ai.state === 'disabled';
   const isAiChecking = !isAiDisabled && (status.ai.state === 'checking' || !!status.ai.checking);
   const isAiOnline = !isAiDisabled && (status.ai.state === 'connected' || (!isAiChecking && !!status.ai.connected));
-  const aiClasses = getIndicatorClasses(isAiChecking, isAiOnline, isAiDisabled);
+  const aiDotClass = getStatusDotClass(isAiChecking, isAiOnline, isAiDisabled);
   const aiTooltip = isAiDisabled
     ? t('nav.aiDisabled', 'AI is currently disabled (Manual mode)')
     : isAiChecking
@@ -97,7 +87,7 @@ export const NavigationStrip: React.FC<NavigationStripProps> = ({
   const isTtsDisabled = status.tts.state === 'disabled';
   const isTtsChecking = !isTtsDisabled && (status.tts.state === 'checking' || !!status.tts.checking);
   const isTtsOnline = !isTtsDisabled && (status.tts.state === 'connected' || (!isTtsChecking && (!!status.tts.ready || !!status.tts.connected)));
-  const ttsClasses = getIndicatorClasses(isTtsChecking, isTtsOnline, isTtsDisabled);
+  const ttsDotClass = getStatusDotClass(isTtsChecking, isTtsOnline, isTtsDisabled);
   const ttsTooltip = isTtsDisabled
     ? t('nav.ttsDisabled', 'TTS is currently disabled (Click to activate Local TTS)')
     : isTtsChecking
@@ -109,7 +99,7 @@ export const NavigationStrip: React.FC<NavigationStripProps> = ({
   // Anki state
   const isAnkiChecking = status.anki.state === 'checking' || !!status.anki.checking;
   const isAnkiOnline = status.anki.state === 'connected' || (!isAnkiChecking && !!status.anki.connected);
-  const ankiClasses = getIndicatorClasses(isAnkiChecking, isAnkiOnline);
+  const ankiDotClass = getStatusDotClass(isAnkiChecking, isAnkiOnline);
   const ankiTooltip = isAnkiChecking
     ? t('nav.ankiChecking')
     : isAnkiOnline
@@ -118,158 +108,180 @@ export const NavigationStrip: React.FC<NavigationStripProps> = ({
 
   const isGlobalChecking = !!status.isChecking || isAiChecking || isTtsChecking || isAnkiChecking;
 
+  const handleNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const buttons = Array.from(e.currentTarget.querySelectorAll('button[data-nav-tab]')) as HTMLButtonElement[];
+    const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (activeIndex === -1) return;
+
+    const nextKey = isRTL ? 'ArrowLeft' : 'ArrowRight';
+    const prevKey = isRTL ? 'ArrowRight' : 'ArrowLeft';
+
+    if (e.key === nextKey) {
+      e.preventDefault();
+      buttons[(activeIndex + 1) % buttons.length]?.focus();
+    } else if (e.key === prevKey) {
+      e.preventDefault();
+      buttons[(activeIndex - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      buttons[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      buttons[buttons.length - 1]?.focus();
+    }
+  };
+
+  if (!isVisible) return null;
+
   return (
     <header
-      className={`w-full select-none fixed top-0 left-0 right-0 z-50 p-0 m-0 border-b transition-colors ${
-        isDark ? 'bg-[#18181B] border-zinc-800' : 'bg-[#F8FAFC] border-slate-200 shadow-xs'
-      }`}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      className="sticky top-0 z-40 w-full h-12 select-none bg-surface border-b border-line transition-[background-color,border-color] duration-150"
     >
-      <div className="w-full flex items-center justify-between px-4 sm:px-6">
-        {/* Navigation Tabs */}
-        <nav className="flex items-center gap-1 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => onSelectTab('create')}
-            className={`py-3 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
-              currentTab === 'create'
-                ? isDark
-                  ? 'border-blue-500 text-blue-400 bg-blue-950/25 font-semibold'
-                  : 'border-blue-600 text-blue-600 bg-blue-50/60 font-semibold'
-                : isDark
-                ? 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50'
-                : 'border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/70'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>{t('nav.create')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectTab('complete-by-tag')}
-            className={`py-3 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
-              currentTab === 'complete-by-tag'
-                ? isDark
-                  ? 'border-blue-500 text-blue-400 bg-blue-950/25 font-semibold'
-                  : 'border-blue-600 text-blue-600 bg-blue-50/60 font-semibold'
-                : isDark
-                ? 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50'
-                : 'border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/70'
-            }`}
-          >
-            <Tags className="w-4 h-4 shrink-0" />
-            <span>{t('nav.completeByTag')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectTab('browser')}
-            className={`py-3 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
-              currentTab === 'browser'
-                ? isDark
-                  ? 'border-blue-500 text-blue-400 bg-blue-950/25 font-semibold'
-                  : 'border-blue-600 text-blue-600 bg-blue-50/60 font-semibold'
-                : isDark
-                ? 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50'
-                : 'border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/70'
-            }`}
-          >
-            <Search className="w-4 h-4 shrink-0" />
-            <span>{t('nav.cardBrowser')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectTab('settings')}
-            className={`py-3 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
-              currentTab === 'settings'
-                ? isDark
-                  ? 'border-blue-500 text-blue-400 bg-blue-950/25 font-semibold'
-                  : 'border-blue-600 text-blue-600 bg-blue-50/60 font-semibold'
-                : isDark
-                ? 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50'
-                : 'border-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/70'
-            }`}
-          >
-            <Sliders className="w-4 h-4 shrink-0" />
-            <span>{t('nav.settings')}</span>
-          </button>
-        </nav>
-
-        {/* Live Status Indicators (Anki ● | AI ● | TTS ●) */}
-        <div className="flex items-center gap-2 sm:gap-3 py-2">
-          {/* 1. Anki Status */}
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-              isDark ? 'bg-zinc-800/80 text-zinc-200' : 'bg-white border-slate-200 text-slate-800 shadow-2xs'
-            } ${ankiClasses.container}`}
-            title={ankiTooltip}
-          >
-            <span className="hidden sm:inline font-semibold">
-              Anki
+      <div className="h-full w-full flex items-center justify-between gap-2 px-3 sm:px-5">
+        {/* Brand Identity + Primary Navigation */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="text-accent shrink-0"
+            >
+              <rect
+                x="4.5"
+                y="2.5"
+                width="13"
+                height="10.5"
+                rx="2"
+                className="stroke-line-strong fill-subtle"
+                strokeWidth="1.4"
+              />
+              <rect
+                x="2.5"
+                y="6"
+                width="13"
+                height="11"
+                rx="2"
+                className="fill-surface"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M5.5 10.25H12.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M5.5 13.25H9.5"
+                className="stroke-ink-muted"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="hidden md:inline text-[length:var(--type-body)] font-semibold tracking-[-0.02em] text-ink">
+              CardMark
             </span>
-            <span className={`w-2 h-2 rounded-full transition-colors ${ankiClasses.dot}`} />
           </div>
 
-          {/* 2. AI Status */}
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-              isDark ? 'bg-zinc-800/80 text-zinc-200' : 'bg-white border-slate-200 text-slate-800 shadow-2xs'
-            } ${aiClasses.container}`}
-            title={aiTooltip}
+          <div className="hidden md:block h-4 w-px bg-line shrink-0" aria-hidden="true" />
+
+          <nav
+            aria-label="Primary"
+            onKeyDown={handleNavKeyDown}
+            className="h-12 flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar"
           >
-            <span className="hidden sm:inline font-semibold">
-              {isAiDisabled ? 'AI: Off' : 'AI'}
-            </span>
-            <span className={`w-2 h-2 rounded-full transition-colors ${aiClasses.dot}`} />
+            {NAV_ITEMS.map(({ id, labelKey, Icon }) => {
+              const isActive = currentTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-nav-tab={id}
+                  onClick={() => onSelectTab(id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative h-8 px-2.5 sm:px-3 rounded-[var(--radius-sm)] text-[length:var(--type-sm)] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                    isActive
+                      ? 'bg-subtle text-ink font-semibold after:content-[\'\'] after:absolute after:inset-x-2.5 after:-bottom-[7px] after:h-[2px] after:bg-accent after:rounded-full'
+                      : 'text-ink-secondary hover:text-ink hover:bg-subtle/60 font-medium'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isActive ? 'text-accent' : ''}`} />
+                  <span>{t(labelKey)}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Service Status & Shell Utilities */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Quiet Inline Service Indicators (Anki | AI | TTS) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2 h-8">
+            {/* 1. Anki Status */}
+            <div
+              className="flex items-center gap-1.5 px-1 h-7 text-[length:var(--type-sm)] text-ink-secondary"
+              title={ankiTooltip}
+              aria-label={ankiTooltip}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-150 ${ankiDotClass}`} />
+              <span className="hidden lg:inline font-medium">Anki</span>
+            </div>
+
+            {/* 2. AI Status */}
+            <div
+              className="flex items-center gap-1.5 px-1 h-7 text-[length:var(--type-sm)] text-ink-secondary"
+              title={aiTooltip}
+              aria-label={aiTooltip}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-150 ${aiDotClass}`} />
+              <span className="hidden lg:inline font-medium">
+                {isAiDisabled ? 'AI: Off' : 'AI'}
+              </span>
+            </div>
+
+            {/* 3. TTS Toggle & Status */}
+            <button
+              type="button"
+              onClick={onToggleTts}
+              className="group flex items-center gap-1.5 px-1.5 h-7 rounded-[var(--radius-sm)] text-[length:var(--type-sm)] text-ink-secondary hover:text-ink hover:bg-subtle transition-[background-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              title={ttsTooltip}
+              aria-label={ttsTooltip}
+              aria-pressed={!isTtsDisabled}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-150 ${ttsDotClass}`} />
+              <span className="hidden lg:inline font-medium">
+                {isTtsDisabled ? 'TTS: Off' : 'TTS'}
+              </span>
+            </button>
           </div>
 
-          {/* 3. TTS Status */}
-          <button
-            type="button"
-            onClick={onToggleTts}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer hover:opacity-85 ${
-              isDark ? 'bg-zinc-800/80 text-zinc-200' : 'bg-white border-slate-200 text-slate-800 shadow-2xs'
-            } ${ttsClasses.container}`}
-            title={ttsTooltip}
-          >
-            <span className="hidden sm:inline font-semibold">
-              {isTtsDisabled ? 'TTS: Off' : 'TTS'}
-            </span>
-            <span className={`w-2 h-2 rounded-full transition-colors ${ttsClasses.dot}`} />
-          </button>
+          <div className="h-4 w-px bg-line mx-0.5" aria-hidden="true" />
 
-          {/* Manual / Live Refresh Trigger */}
+          {/* Manual Status Refresh */}
           <button
             type="button"
             onClick={onRefreshStatus}
             title={isGlobalChecking ? t('nav.checkingStatus') : t('nav.refreshStatus')}
+            aria-label={isGlobalChecking ? t('nav.checkingStatus') : t('nav.refreshStatus')}
             disabled={isGlobalChecking}
-            className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
-              isDark
-                ? 'border-zinc-700 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 shadow-2xs'
-            }`}
+            className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-subtle transition-[background-color,color] duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isGlobalChecking ? 'animate-spin text-blue-500' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isGlobalChecking ? 'animate-spin text-accent' : ''}`} />
           </button>
 
-          {/* Quick Anki Light / Anki Dark Theme Toggle */}
+          {/* App Theme Toggle */}
           <button
             type="button"
             onClick={() => themeContext.toggleTheme()}
             title={isDark ? t('nav.switchToLight') : t('nav.switchToDark')}
-            className={`p-1.5 rounded-md border text-xs font-medium flex items-center justify-center transition-colors cursor-pointer ${
-              isDark
-                ? 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 shadow-2xs'
-            }`}
+            aria-label={isDark ? t('nav.switchToLight') : t('nav.switchToDark')}
+            className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-subtle transition-[background-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
-            {isDark ? (
-              <span className="text-amber-400 text-xs">☀️</span>
-            ) : (
-              <span className="text-blue-500 text-xs">🌙</span>
-            )}
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
         </div>
       </div>

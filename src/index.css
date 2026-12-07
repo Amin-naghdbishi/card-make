@@ -16,6 +16,89 @@
   --color-blue-950: var(--accent-950);
 }
 
+@theme inline {
+  --font-sans: var(--ui-font-sans);
+  --color-canvas: var(--bg-app);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-elevated: var(--bg-elevated);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+}
+
+/* ==========================================================================
+   Semantic Design Tokens (Phase 1 Foundation)
+   ========================================================================== */
+:root {
+  /* Typography */
+  --ui-font-sans: 'Inter', 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ui-font-rtl: 'Vazirmatn', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-ipa: 'Charis SIL', ui-serif, Georgia, serif;
+
+  /* 3-Size UI Typography Scale */
+  --type-heading: 1.125rem; /* 18px */
+  --type-body: 0.875rem;    /* 14px */
+  --type-sm: 0.8125rem;     /* 13px */
+
+  /* Radii & Spacing */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  /* Motion */
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Light Theme Surfaces & Ink */
+  --bg-app: #FAFAFA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F4F5;
+  --bg-elevated: #FFFFFF;
+  --border-subtle: #E4E4E7;
+  --border-strong: #D4D4D8;
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
+
+  /* Accent & Status Semantics */
+  --accent-primary: var(--accent-600);
+  --accent-hover: var(--accent-700);
+  --accent-subtle: var(--accent-50);
+  --status-success: #16A34A;
+  --status-warning: #D97706;
+  --status-danger: #DC2626;
+}
+
+.dark {
+  --bg-app: #0F1012;
+  --bg-surface: #16171A;
+  --bg-subtle: #1E2024;
+  --bg-elevated: #222429;
+  --border-subtle: #27292E;
+  --border-strong: #34373E;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+
+  --accent-primary: var(--accent-500);
+  --accent-hover: var(--accent-400);
+  --accent-subtle: color-mix(in srgb, var(--accent-500) 14%, transparent);
+  --status-success: #22C55E;
+  --status-warning: #F59E0B;
+  --status-danger: #EF4444;
+}
+
+html[dir='rtl'] {
+  --ui-font-sans: var(--ui-font-rtl);
+}
+
 :root,
 [data-accent="blue"] {
   --accent-50: #eff6ff;
@@ -146,6 +229,48 @@
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+}
+
+/* Base Typography, Scrollbars & Reduced Motion */
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--ui-font-sans);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Remove unwanted white borders, outlines, and rings while typing inside editable text */

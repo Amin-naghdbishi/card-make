@@ -121,13 +121,11 @@ function AppShell({
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans transition-colors duration-150 relative ${
-        isDark
-          ? 'bg-[#18181B] text-zinc-100 dark selection:bg-blue-600 selection:text-white'
-          : 'bg-zinc-100 text-zinc-900 selection:bg-blue-500 selection:text-white'
+      className={`min-h-screen flex flex-col font-sans bg-canvas text-ink transition-[background-color,color] duration-150 relative selection:bg-accent selection:text-white ${
+        isDark ? 'dark' : ''
       }`}
     >
-      {/* Top Navigation Header - Permanently Visible */}
+      {/* Top Navigation Header - Sticky Single-Line Bar */}
       <NavigationStrip
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
@@ -138,8 +136,8 @@ function AppShell({
         isVisible={true}
       />
 
-      {/* Main Content Body - Edge-to-edge layout */}
-      <main className="flex-1 w-full min-w-0 pt-14">
+      {/* Main Content Body - Edge-to-edge workspace */}
+      <main className="flex-1 w-full min-w-0">
         <div className={currentTab === 'create' ? 'block' : 'hidden'}>
           <CardMarkCreateView
             settings={settings}
